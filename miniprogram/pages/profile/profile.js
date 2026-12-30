@@ -195,7 +195,7 @@ Page({
     wx.showModal({
       title: '管理员身份验证',
       editable: true,
-      placeholderText: '请输入管理员口令（默认 202788）',
+      placeholderText: '请输入管理员口令',
       success: async res => {
         if (!res.confirm) return;
         const claim = await callCloud(

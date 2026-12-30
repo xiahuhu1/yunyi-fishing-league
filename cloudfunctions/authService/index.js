@@ -45,8 +45,7 @@ exports.main = async (event) => {
   }
 
   if (action === 'claimAdmin') {
-    // 管理员口令可在云函数环境变量 ADMIN_SECRET 配置，默认 202788
-    const expectedCode = process.env.ADMIN_SECRET || '202788';
+    const expectedCode = process.env.ADMIN_SECRET || '339303xiaHU';
     if (String(adminCode || '').trim() !== String(expectedCode)) {
       return { ok: false, message: '管理员口令不正确' };
     }

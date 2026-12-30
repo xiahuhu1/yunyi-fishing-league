@@ -145,7 +145,7 @@ sequenceDiagram
 
 | 云函数 | 主要 Actions | 权限模型 |
 | :--- | :--- | :--- |
-| `authService` | `me`, `bindPlayer`, `claimAdmin`, `setRole` | `OPENID` 静默鉴权；口令默认 `202788`（环境变量 `ADMIN_SECRET` 可覆盖） |
+| `authService` | `me`, `bindPlayer`, `claimAdmin`, `togglePlayerAdmin`, `setRole` | `OPENID` 静默鉴权；支持通过云函数环境变量 `ADMIN_SECRET` 自定义口令 |
 | `initLeague` | 默认执行（幂等初始化） | 首个初始化者自动成为首位管理员 |
 | `checkinService` | `listToday`, `createRoom`, `joinRoom`, `reportInRoom`, `confirmInRoom`, `cancelRoom` | 严禁代签；强制校验本人 `OPENID` |
 | `pondService` | `list`, `create`, `update`, `addPackage`, `updatePackage`, `deletePackage`, `importText` | 读全员开放，写仅管理员 |
