@@ -1,0 +1,139 @@
+<view class="page-wrap">
+  <!-- 今日掐鱼对决房间列表 -->
+  <view class="card card-blue">
+    <view class="card-header">
+      <view class="row-center">
+        <view class="live-dot"></view>
+        <text class="section-title">今日掐鱼局 · {{activeCount}} 人作钓中</text>
+      </view>
+      <text style="font-size: 22rpx; color: #2563eb; font-weight: 600;">互认自动入榜</text>
+    </view>
+
+    <view class="card-body">
+      <view wx:if="{{rooms.length === 0}}" class="sub-text" style="text-align:center; padding: 28rpx 0;">
+        今日暂无掐鱼局，在下方选好钓场套餐即可发起开局！
+      </view>
+
+      <view wx:for="{{rooms}}" wx:key="_id" class="room-box {{item.status === 'settled' ? 'room-settled' : ''}}">
+        <view class="row-between" style="margin-bottom: 14rpx; gap: 12rpx;">
+          <view style="flex: 1; min-width: 0;">
+            <view class="row-center" style="gap: 10rpx;">
+              <text class="room-pond-name ellipsis">{{item.pondName}}</text>
+              <text wx:if="{{item.status === 'settled'}}" class="badge-green no-wrap">已自动入榜</text>
+              <text wx:else class="badge-blue no-wrap">{{item.totalCount}}人局</text>
+            </view>
+            <view class="sub-text ellipsis" style="margin-top: 6rpx;">
+              {{item.shortPkgName}} · ¥{{item.fee}} / {{item.plannedHours}}h
+            </view>
+          </view>
+          <view wx:if="{{item.status === 'open'}}" class="row-center" style="gap: 12rpx; flex-shrink: 0;">
+            <view class="share-mini-btn" data-roomid="{{item._id}}" bindtap="copyInviteText">复制邀人</view>
+            <text wx:if="{{isAdmin || item.creatorName === myPlayerName}}" class="cancel-link" data-roomid="{{item._id}}" bindtap="handleCancelRoom">取消</text>
+          </view>
+        </view>
+
+        <!-- 本局参赛钓友列表 -->
+        <view wx:for="{{item.participants}}" wx:for-item="p" wx:key="playerId" class="session-item {{p.status === 'fishing' ? 'session-active' : ''}}">
+          <view class="row-between" style="gap: 12rpx;">
+            <view class="row-center" style="gap: 14rpx; flex: 1; min-width: 0;">
+              <view class="avatar-circle" style="width: 56rpx; height: 56rpx; font-size: 22rpx; background: {{p.avatarColor}};">{{p.avatarText}}</view>
+              <view style="flex: 1; min-width: 0;">
+                <view class="row-center" style="gap: 8rpx; flex-wrap: wrap;">
+                  <text style="font-size: 26rpx; font-weight: 700;">{{p.playerName}}</text>
+                  <text wx:if="{{p.status === 'fishing'}}" class="badge-green">作钓中</text>
+                  <text wx:else class="badge-blue">报 {{p.weight}}斤{{p.fishCount ? ('/' + p.fishCount + '尾') : ''}}</text>
+                  <text wx:if="{{p.confirmed}}" class="badge-green">已确认</text>
+                </view>
+              </view>
+            </view>
+            <view style="text-align: right; flex-shrink: 0;">
+              <view class="timer-text {{p.status === 'fishing' ? 'timer-live' : ''}}">{{p.elapsedText}}</view>
+            </view>
+          </view>
+
+          <view class="row-between" style="margin-top: 12rpx; gap: 16rpx;">
+            <view class="bar-track">
+              <view class="bar-fill {{p.status === 'fishing' ? 'bar-live' : ''}}" style="width: {{p.pct}}%;"></view>
+            </view>
+            <view wx:if="{{item.status === 'open' && p.playerId === myPlayerId}}" class="mini-btn" data-roomid="{{item._id}}" bindtap="openSelfReport">
+              {{p.status === 'fishing' ? '收竿报重' : '改重量'}}
+            </view>
+            <text wx:else class="sub-text">{{p.pct}}%</text>
+          </view>
+        </view>
+
+        <!-- 房间底部动作区：加入 / 全员互认自动结算 -->
+        <view wx:if="{{item.status === 'open'}}" style="margin-top: 14rpx;">
+          <view wx:if="{{!item.joined}}" class="btn-success" style="padding: 18rpx;" data-roomid="{{item._id}}" bindtap="handleJoinRoom">
+            加入本场掐鱼并本人开机计时
+          </view>
+          <view wx:elif="{{item.allReported && item.myPart && !item.myPart.confirmed}}" class="btn-primary" style="padding: 18rpx;" data-roomid="{{item._id}}" bindtap="handleConfirmRoom">
+            确认本场成绩无误（已确认 {{item.confirmedCount}}/{{item.totalCount}}）
+          </view>
+          <view wx:elif="{{item.allReported && item.myPart && item.myPart.confirmed}}" class="btn-disabled" style="padding: 16rpx;">
+            您已确认，等待其他同局钓友确认（{{item.confirmedCount}}/{{item.totalCount}}）
+          </view>
+          <view wx:else class="sub-text" style="text-align: center; padding: 6rpx 0;">
+            {{item.totalCount === 1 ? '兄弟打开「开钓中」可直接加入；单人出勤报重后直接自动入榜' : '等本局全员收竿报重后，互相点确认即可自动结算入榜'}}
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 发起新一局（单人偷驴 / 多人掐鱼） -->
+  <view class="card">
+    <view class="card-body">
+      <view class="row-center" style="margin-bottom: 16rpx;">
+        <view class="ui-icon i-pin"></view>
+        <text class="section-title">发起新一局（掐鱼对决 / 单人出勤）</text>
+      </view>
+      <view class="chip-wrap">
+        <view wx:for="{{ponds}}" wx:key="_id"
+          class="chip {{index === selectedPondIndex ? 'chip-active' : ''}}"
+          data-index="{{index}}" bindtap="selectPond">{{item.name}}</view>
+      </view>
+
+      <view wx:if="{{currentPond}}" style="margin-top: 10rpx;">
+        <view class="sub-text" style="margin-bottom: 10rpx;">
+          选择套餐（{{currentPkg ? (currentPkg.durationHours + '小时 · ¥' + currentPkg.fee) : ''}}）
+        </view>
+        <view class="chip-wrap">
+          <view wx:for="{{currentPond.packages}}" wx:key="id"
+            class="chip {{index === selectedPkgIndex ? 'chip-active' : ''}}"
+            data-index="{{index}}" bindtap="selectPkg">{{item.name}}</view>
+        </view>
+        <view wx:if="{{currentPkg}}" class="tier-box">
+          <view class="sub-text">回鱼标准：{{currentPkg.returnMode === 'tiered' ? '阶梯回鱼' : '固定单价'}}</view>
+          <view style="font-size: 24rpx; color: #1d4ed8; font-weight: 600; margin-top: 4rpx;">{{currentPkg.tiersText}}</view>
+        </view>
+      </view>
+
+      <view class="btn-success" style="margin-top: 20rpx;" bindtap="handleCreateRoom">
+        {{myPlayerName ? ('由「' + myPlayerName + '」发起本场掐鱼并开机') : '绑定本人身份并发起掐鱼局'}}
+      </view>
+    </view>
+  </view>
+
+  <!-- 本人收竿报重弹窗 -->
+  <view wx:if="{{showReportModal}}" class="modal-mask" bindtap="closeSelfReport">
+    <view class="modal-sheet" catchtap="true">
+      <view class="row-between" style="margin-bottom: 20rpx;">
+        <text class="section-title">{{myPlayerName}} · 收竿录入本人成绩</text>
+        <text style="font-size: 32rpx; color: #94a3b8;" bindtap="closeSelfReport">✕</text>
+      </view>
+      <view class="sub-text" style="margin-bottom: 10rpx;">本人渔获总重量（斤）</view>
+      <input class="weight-input" type="digit" value="{{reportWeight}}" placeholder="请输入称重斤数" bindinput="onReportWeightInput" />
+      <view class="sub-text" style="margin: 14rpx 0 10rpx;">本人渔获总尾数（尾，可选）</view>
+      <input class="weight-input" type="number" value="{{reportFishCount}}" placeholder="请输入总尾数" bindinput="onReportFishCountInput" />
+      <view class="tier-box" style="margin: 16rpx 0;">
+        <text style="font-size: 24rpx; color: #334155;">{{reportPreviewText || '输入重量后自动按阶梯回鱼计算'}}</text>
+      </view>
+      <view class="btn-outline row-center" style="margin-bottom: 20rpx; justify-content: center;" bindtap="uploadReceipt">
+        <view class="ui-icon ui-icon-sm i-camera"></view>
+        <text>{{reportReceiptFileId ? '已上传称重凭证（点击更换）' : '上传称重/回鱼单凭证（可选）'}}</text>
+      </view>
+      <view class="btn-primary" bindtap="submitSelfReport">提交本人成绩</view>
+    </view>
+  </view>
+</view>

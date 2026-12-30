@@ -1,0 +1,44 @@
+{
+  "pages": [
+    "pages/leaderboard/leaderboard",
+    "pages/checkin/checkin",
+    "pages/calendar/calendar",
+    "pages/profile/profile",
+    "pages/record/record"
+  ],
+  "window": {
+    "backgroundColor": "#f4f6fa",
+    "backgroundTextStyle": "dark",
+    "navigationBarBackgroundColor": "#2563eb",
+    "navigationBarTitleText": "黑坑上岸记",
+    "navigationBarTextStyle": "white"
+  },
+  "tabBar": {
+    "custom": true,
+    "color": "#64748b",
+    "selectedColor": "#2563eb",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/leaderboard/leaderboard",
+        "text": "🏆 积分榜"
+      },
+      {
+        "pagePath": "pages/checkin/checkin",
+        "text": "🔴 开钓中"
+      },
+      {
+        "pagePath": "pages/calendar/calendar",
+        "text": "📅 日历"
+      },
+      {
+        "pagePath": "pages/profile/profile",
+        "text": "📊 档案"
+      }
+    ]
+  },
+  "style": "v2",
+  "lazyCodeLoading": "requiredComponents",
+  "sitemapLocation": "sitemap.json"
+}

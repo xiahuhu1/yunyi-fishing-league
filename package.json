@@ -1,0 +1,10 @@
+{
+  "name": "heike-shanganji",
+  "version": "1.0.0",
+  "description": "黑客上岸记 — 云医竞钓大师积分赛（2027修订版）微信小程序与微信云开发工程",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/scoringEngine.test.js",
+    "sync-shared": "node scripts/sync-shared.js"
+  }
+}

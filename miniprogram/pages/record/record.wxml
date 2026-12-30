@@ -1,0 +1,152 @@
+<view class="page-wrap">
+  <!-- AI 识图辅助横幅 -->
+  <view class="ocr-banner">
+    <view class="row-center">
+      <view class="ui-icon i-camera" style="width: 34rpx; height: 34rpx; margin-right: 14rpx;"></view>
+      <view>
+        <view style="font-size: 26rpx; font-weight: 700; color: #1e40af;">称重/回鱼单截图识图</view>
+        <view class="sub-text" style="margin-top: 4rpx;">上传第三方小程序订单或称重截图自动回填</view>
+      </view>
+    </view>
+    <view class="ocr-btn" bindtap="handleOCRReceipt">传图识别</view>
+  </view>
+
+  <!-- 钓场、套餐、时长与钓费 -->
+  <view class="card">
+    <view class="card-body">
+      <view class="row-between" style="margin-bottom: 16rpx;">
+        <view class="row-center">
+          <view class="ui-icon i-pin"></view>
+          <text class="section-title">选黑坑钓场与套餐</text>
+        </view>
+        <picker mode="date" value="{{matchDate}}" bindchange="onDateChange">
+          <view class="date-pill row-center">
+            <view class="ui-icon ui-icon-sm i-calendar"></view>
+            <text>{{matchDate}}</text>
+          </view>
+        </picker>
+      </view>
+
+      <view class="chip-wrap">
+        <view wx:for="{{ponds}}" wx:key="_id"
+          class="chip {{index === selectedPondIndex ? 'chip-active' : ''}}"
+          data-index="{{index}}" bindtap="selectPond">{{item.name}}</view>
+      </view>
+
+      <view wx:if="{{currentPond}}" class="chip-wrap" style="margin-top: 6rpx;">
+        <view wx:for="{{currentPond.packages}}" wx:key="id"
+          class="chip {{index === selectedPkgIndex ? 'chip-active' : ''}}"
+          data-index="{{index}}" bindtap="selectPkg">{{item.name}}</view>
+      </view>
+
+      <view class="rule-panel">
+        <view class="fee-grid">
+          <view class="fee-box">
+            <text class="sub-text">垂钓时长</text>
+            <view class="row-center">
+              <input class="num-input" type="digit" value="{{durationHours}}" bindinput="onDurationInput" />
+              <text class="sub-text">小时</text>
+            </view>
+          </view>
+          <view class="fee-box">
+            <text class="sub-text">实付钓费</text>
+            <view class="row-center">
+              <input class="num-input" type="digit" value="{{fee}}" bindinput="onFeeInput" />
+              <text class="sub-text">元</text>
+            </view>
+          </view>
+        </view>
+        <view wx:if="{{currentPkg}}" class="sub-text" style="color: #1e40af; margin-top: 12rpx;">
+          回鱼标准：{{currentPkg.tiersText}}
+        </view>
+        <view style="font-size: 24rpx; color: #047857; font-weight: 700; margin-top: 6rpx;">
+          自动上岸线：{{shangAnLineText}}
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 勾选参赛人员 + 录入重量 -->
+  <view class="card">
+    <view class="card-body">
+      <view class="row-center" style="margin-bottom: 14rpx;">
+        <view class="ui-icon i-users"></view>
+        <text class="section-title">参赛人员与渔获重量</text>
+      </view>
+      <view class="chip-wrap">
+        <view wx:for="{{entryRows}}" wx:key="playerId"
+          class="chip {{item.selected ? 'chip-active' : ''}}"
+          data-id="{{item.playerId}}" bindtap="togglePlayer">{{item.name}}</view>
+      </view>
+
+      <view wx:for="{{entryRows}}" wx:key="playerId" wx:if="{{item.selected}}" class="player-row">
+        <!-- 第一行：头像、姓名、段位 + 上岸按钮 -->
+        <view class="row-between">
+          <view class="row-center" style="gap: 14rpx;">
+            <view class="avatar-circle" style="width: 56rpx; height: 56rpx; font-size: 24rpx; background: {{item.avatarColor}};">{{item.avatarText}}</view>
+            <view class="row-center" style="gap: 10rpx;">
+              <text style="font-size: 28rpx; font-weight: 700; color: #0f172a;">{{item.name}}</text>
+              <text class="tier-tag">{{item.tierShort}}</text>
+            </view>
+          </view>
+          <view class="shangan-btn {{item.computedShangAn ? 'shangan-on' : ''}}" data-id="{{item.playerId}}" bindtap="toggleManualShangAn">
+            {{item.computedShangAn ? '已上岸 +2' : '未上岸'}}
+          </view>
+        </view>
+
+        <!-- 第二行：左右等宽重量与尾数输入框 -->
+        <view class="input-grid">
+          <view class="metric-input-box">
+            <text class="sub-text">重量</text>
+            <view class="row-center">
+              <input class="m-num-input" type="digit" value="{{item.weight}}" placeholder="0" data-id="{{item.playerId}}" bindinput="onWeightInput" />
+              <text class="sub-text">斤</text>
+            </view>
+          </view>
+          <view class="metric-input-box">
+            <text class="sub-text">尾数</text>
+            <view class="row-center">
+              <input class="m-num-input" type="number" value="{{item.fishCount}}" placeholder="0" data-id="{{item.playerId}}" bindinput="onFishCountInput" />
+              <text class="sub-text">尾</text>
+            </view>
+          </view>
+        </view>
+
+        <!-- 第三行：回鱼与盈亏预览 -->
+        <view class="row-between sub-text" style="margin-top: 12rpx;">
+          <text>命中 {{item.appliedRate}}元/斤 ➔ 回鱼 ¥{{item.returnAmount}}</text>
+          <text style="color: {{item.profit >= 0 ? '#059669' : '#e11d48'}}; font-weight: 600;">
+            {{item.profit >= 0 ? ('盈 +¥' + item.profit) : ('亏 -¥' + item.profitAbs)}}
+          </text>
+        </view>
+      </view>
+
+      <input class="remark-input" value="{{remark}}" placeholder="可选备注：如放鱼2000斤、爆护夜钓..." bindinput="onRemarkInput" />
+    </view>
+  </view>
+
+  <!-- 实时得分预览（清爽蓝白风） -->
+  <view class="card card-blue">
+    <view class="card-header">
+      <view class="row-center">
+        <view class="ui-icon i-bolt"></view>
+        <text class="section-title" style="color: #1d4ed8;">本场得分实时汇总</text>
+      </view>
+      <text class="sub-text">{{previewScored.length === 1 ? '单人出勤保底1分' : (previewScored.length + '人黑坑掐鱼')}}</text>
+    </view>
+    <view class="card-body">
+      <view wx:for="{{previewScored}}" wx:key="playerId" class="score-line">
+        <view class="row-center" style="gap: 10rpx; flex-wrap: wrap;">
+          <text style="font-weight: 800; color: #2563eb;">#{{item.rank}}</text>
+          <text style="font-weight: 700;">{{item.name}}</text>
+          <text class="sub-text">{{item.weight}}斤{{item.fishCount ? ('/' + item.fishCount + '尾') : ''}}</text>
+          <text wx:if="{{item.shangAnPoints > 0}}" class="badge-green">上岸+2</text>
+          <text wx:if="{{item.zhanMaPoints > 0}}" class="badge-rose">斩马({{item.zhanMaTargetText}})+2</text>
+        </view>
+        <text style="font-size: 30rpx; font-weight: 800; color: #2563eb;">+{{item.totalPoints}}分</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="btn-primary" bindtap="submitMatch">确认结算并更新积分榜</view>
+</view>

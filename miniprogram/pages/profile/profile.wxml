@@ -1,0 +1,234 @@
+<view class="page-wrap">
+  <!-- 当前微信身份卡片 -->
+  <view class="card card-blue">
+    <view class="card-body row-between">
+      <view>
+        <view class="row-center" style="gap: 10rpx;">
+          <view class="ui-icon i-shield"></view>
+          <text class="section-title">{{isAdmin ? '管理员身份' : '选手身份'}}</text>
+          <text class="badge-blue">{{myPlayerName}}</text>
+        </view>
+        <view class="sub-text" style="margin-top: 6rpx;">
+          {{isAdmin ? '拥有赛事结算、选手档案与钓场收费管理权限' : '可查看榜单/日历，本人开机签到与收竿报重'}}
+        </view>
+      </view>
+      <view wx:if="{{!isAdmin}}" class="btn-outline" bindtap="handleClaimAdmin">管理员登录</view>
+    </view>
+  </view>
+
+  <!-- 3 子标签切换 -->
+  <view class="subtab-bar">
+    <view class="subtab-item {{subTab === 'ponds' ? 'subtab-on' : ''}}" data-tab="ponds" bindtap="switchSubTab">黑坑钓场</view>
+    <view class="subtab-item {{subTab === 'players' ? 'subtab-on' : ''}}" data-tab="players" bindtap="switchSubTab">选手档案</view>
+    <view class="subtab-item {{subTab === 'rules' ? 'subtab-on' : ''}}" data-tab="rules" bindtap="switchSubTab">赛制规则</view>
+  </view>
+
+  <!-- 子页 1：黑坑钓场收费与阶梯回鱼库 -->
+  <view wx:if="{{subTab === 'ponds'}}">
+    <view wx:if="{{isAdmin}}" class="row-between" style="margin-bottom: 18rpx; gap: 12rpx;">
+      <view class="btn-outline row-center" style="flex:1; justify-content: center;" bindtap="openImportModal">
+        <view class="ui-icon ui-icon-sm i-upload"></view>
+        <text>粘贴文本导入</text>
+      </view>
+      <view class="btn-outline row-center" style="flex:1; justify-content: center;" bindtap="ocrPondScreenshot">
+        <view class="ui-icon ui-icon-sm i-camera"></view>
+        <text>购票页截图建档</text>
+      </view>
+    </view>
+
+    <view wx:for="{{ponds}}" wx:key="_id" class="card">
+      <view class="card-body">
+        <view class="row-between" style="margin-bottom: 12rpx;">
+          <view>
+            <view class="section-title">{{item.name}}</view>
+            <view class="row-center sub-text" style="margin-top: 4rpx;">
+              <view class="ui-icon ui-icon-sm i-pin-gray"></view>
+              <text>{{item.district}} · 营业 {{item.openHours}}</text>
+            </view>
+          </view>
+          <view wx:if="{{isAdmin}}" class="btn-outline" data-pondid="{{item._id}}" bindtap="openPkgModal">添加套餐</view>
+        </view>
+
+        <view wx:for="{{item.packages}}" wx:for-item="pkg" wx:key="id" class="pkg-box">
+          <view class="row-between">
+            <text style="font-size: 24rpx; font-weight: 700; color: #1d4ed8; flex: 1; padding-right: 12rpx;">{{pkg.name}}</text>
+            <text style="font-size: 24rpx; font-weight: 800; flex-shrink: 0;">¥{{pkg.fee}} / {{pkg.durationHours}}h</text>
+          </view>
+          <view class="row-between" style="margin-top: 8rpx; gap: 12rpx;">
+            <text class="sub-text" style="flex: 1;">{{pkg.tiersText}}</text>
+            <view wx:if="{{isAdmin}}" class="row-center" style="gap: 16rpx; flex-shrink: 0;">
+              <text class="pkg-act-edit" data-pondid="{{item._id}}" data-pkgid="{{pkg.id}}" bindtap="openPkgModal">编辑</text>
+              <text class="pkg-act-del" data-pondid="{{item._id}}" data-pkgid="{{pkg.id}}" bindtap="deletePackage">删除</text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 子页 2：选手档案与本人微信绑定 + 宿敌交手战绩 -->
+  <view wx:if="{{subTab === 'players'}}">
+    <!-- 宿敌交手战绩卡片（H2H） -->
+    <view wx:if="{{players.length >= 2 && h2hStats}}" class="card card-blue">
+      <view class="card-header">
+        <text class="section-title">宿敌交手战绩（掐鱼 H2H）</text>
+        <text class="sub-text">共交手 {{h2hStats.meetings}} 场</text>
+      </view>
+      <view class="card-body">
+        <view class="row-between" style="margin-bottom: 16rpx; gap: 12rpx;">
+          <picker mode="selector" range="{{playerNames}}" value="{{h2hIndexA}}" bindchange="onPickH2HA" style="flex:1;">
+            <view class="h2h-picker">{{h2hStats.nameA}} ▾</view>
+          </picker>
+          <text style="font-weight: 800; color: #2563eb; font-size: 24rpx;">VS</text>
+          <picker mode="selector" range="{{playerNames}}" value="{{h2hIndexB}}" bindchange="onPickH2HB" style="flex:1;">
+            <view class="h2h-picker">{{h2hStats.nameB}} ▾</view>
+          </picker>
+        </view>
+        <view class="profile-stats" style="margin-top: 0;">
+          <view class="pstat-item">
+            <view class="pstat-val">{{h2hStats.aWins}} : {{h2hStats.bWins}}</view>
+            <view class="pstat-lbl">胜负比</view>
+          </view>
+          <view class="pstat-item">
+            <view class="pstat-val" style="color: {{h2hStats.weightDiff >= 0 ? '#059669' : '#e11d48'}};">{{h2hStats.diffText}}</view>
+            <view class="pstat-lbl">总重差</view>
+          </view>
+          <view class="pstat-item">
+            <view class="pstat-val">{{h2hStats.aZhanMaB}}次</view>
+            <view class="pstat-lbl">{{h2hStats.nameA}}斩对方</view>
+          </view>
+          <view class="pstat-item">
+            <view class="pstat-val">{{h2hStats.bZhanMaA}}次</view>
+            <view class="pstat-lbl">{{h2hStats.nameB}}斩对方</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{isAdmin}}" class="btn-primary row-center" style="margin-bottom: 20rpx; justify-content: center;" bindtap="openPlayerModal">
+      <view class="ui-icon i-plus-w"></view>
+      <text>新增选手档案</text>
+    </view>
+
+    <view wx:for="{{players}}" wx:key="_id" class="card">
+      <view class="card-body">
+        <view class="row-between">
+          <view class="row-center" style="gap: 18rpx;">
+            <view class="avatar-circle" style="background: {{item.avatarColor}};">{{item.avatarText}}</view>
+            <view>
+              <view class="row-center" style="gap: 10rpx;">
+                <text class="section-title">{{item.name}}</text>
+                <text class="badge-blue">{{item.tierInfo.shortName}}</text>
+              </view>
+              <view class="sub-text" style="margin-top: 6rpx;">宣言：{{item.motto || '暂无垂钓宣言'}}</view>
+              <view class="sub-text">装备：{{item.gear || '暂无常用装备'}}</view>
+            </view>
+          </view>
+        </view>
+
+        <!-- 选手赛季总数据统计 -->
+        <view class="profile-stats">
+          <view class="pstat-item">
+            <view class="pstat-val">{{item.totalWeight}}斤</view>
+            <view class="pstat-lbl">总重量</view>
+          </view>
+          <view class="pstat-item">
+            <view class="pstat-val">{{item.totalFishCount}}尾</view>
+            <view class="pstat-lbl">总尾数</view>
+          </view>
+          <view class="pstat-item">
+            <view class="pstat-val">{{item.matchCount}}次</view>
+            <view class="pstat-lbl">总出勤</view>
+          </view>
+          <view class="pstat-item">
+            <view class="pstat-val">{{item.shangAnCount}}/{{item.zhanMaCount}}</view>
+            <view class="pstat-lbl">上岸/斩马</view>
+          </view>
+        </view>
+
+        <!-- 黑坑收支盈亏账本 -->
+        <view class="ledger-strip">
+          <text class="sub-text">钓费 ¥{{item.totalFee}} · 回鱼 ¥{{item.totalReturnAmount}}</text>
+          <text class="ledger-profit" style="color: {{item.totalProfit >= 0 ? '#059669' : '#e11d48'}};">
+            净盈亏 {{item.profitText}}
+          </text>
+        </view>
+        <view class="row-between" style="margin-top: 16rpx; gap: 12rpx;">
+          <view wx:if="{{myPlayerId !== item._id}}" class="btn-outline" style="flex:1;" data-id="{{item._id}}" bindtap="bindSelfPlayer">
+            绑定为我本人
+          </view>
+          <view wx:else class="badge-green" style="padding: 10rpx 20rpx;">当前微信号已绑定</view>
+          <view wx:if="{{isAdmin}}" class="btn-outline row-center" data-id="{{item._id}}" bindtap="openPlayerModal">
+            <view class="ui-icon ui-icon-sm i-edit"></view>
+            <text>编辑档案</text>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 子页 3：2027 修订版规则速查 + 跨年开新赛季 -->
+  <view wx:if="{{subTab === 'rules'}}">
+    <view class="card">
+      <view class="card-body rule-text">
+        <view class="row-center" style="margin-bottom: 14rpx;">
+          <view class="ui-icon i-doc"></view>
+          <text class="section-title">云医竞钓大师积分赛（2027修订版）</text>
+        </view>
+        <view class="rule-p">1. <text class="bold">重量为王</text>：每场严格按单场渔获总重量排名。</view>
+        <view class="rule-p">2. <text class="bold">动态名次分</text>：最后一名拿 1 分起倒序递增；单人出勤不掐鱼记 1 分。</view>
+        <view class="rule-p">3. <text class="bold">黑坑上岸奖励（+2分）</text>：按钓场固定/阶梯回鱼标准自动计算，回鱼 ≥ 钓费即上岸，单人/多人独立叠加。</view>
+        <view class="rule-p">4. <text class="bold">以下克上斩马分（+2分）</text>：低段位单场重量严格超过任意高段位即加 2 分，单场封顶不叠加，高段位不扣分。</view>
+        <view class="rule-p">5. <text class="bold">荣耀晋级体系</text>：段位永久保留绝不降级；每年 1 月 1 日全员积分归零，单赛季每满 100 分自动晋升 1 级（无段位 ➔ 三级 ➔ 二级 ➔ 一级 ➔ 特级大师）。</view>
+      </view>
+    </view>
+
+    <view wx:if="{{isAdmin}}" class="btn-outline" style="margin-top: 12rpx;" bindtap="handleStartNextSeason">
+      跨年开启下一赛季（归零积分·保留段位）
+    </view>
+    <view wx:if="{{isAdmin}}" class="btn-danger-outline" style="margin-top: 18rpx;" bindtap="handleResetTestData">
+      清空测试数据并重置当前赛季
+    </view>
+  </view>
+
+  <!-- 弹窗：新增/编辑选手 -->
+  <view wx:if="{{showPlayerModal}}" class="modal-mask" bindtap="closeModals">
+    <view class="modal-sheet" catchtap="true">
+      <view class="section-title" style="margin-bottom: 20rpx;">{{editingPlayerId ? '编辑选手档案' : '新增选手档案'}}</view>
+      <input class="m-input" placeholder="选手昵称" value="{{pmName}}" data-key="pmName" bindinput="onFieldInput" />
+      <input class="m-input" placeholder="头像单字（如：虎）" maxlength="1" value="{{pmAvatar}}" data-key="pmAvatar" bindinput="onFieldInput" />
+      <picker mode="selector" range="{{tierOptions}}" value="{{pmTierIndex}}" bindchange="onTierChange">
+        <view class="m-input">初始段位：{{tierOptions[pmTierIndex]}}</view>
+      </picker>
+      <input class="m-input" placeholder="垂钓宣言" value="{{pmMotto}}" data-key="pmMotto" bindinput="onFieldInput" />
+      <input class="m-input" placeholder="常用装备" value="{{pmGear}}" data-key="pmGear" bindinput="onFieldInput" />
+      <view class="btn-primary" bindtap="savePlayer">保存档案</view>
+    </view>
+  </view>
+
+  <!-- 弹窗：新增/编辑钓场套餐 -->
+  <view wx:if="{{showPkgModal}}" class="modal-mask" bindtap="closeModals">
+    <view class="modal-sheet" catchtap="true">
+      <view class="section-title" style="margin-bottom: 20rpx;">{{editingPkgId ? '编辑钓场套餐与回鱼标准' : '新增钓场套餐与阶梯回鱼标准'}}</view>
+      <view class="sub-text" style="margin-bottom: 6rpx;">套餐名称</view>
+      <input class="m-input" placeholder="如：【随到随钓】最高回鱼2元/斤" value="{{pkName}}" data-key="pkName" bindinput="onFieldInput" />
+      <view class="sub-text" style="margin-bottom: 6rpx;">垂钓时长（小时）</view>
+      <input class="m-input" type="digit" placeholder="如：5" value="{{pkHours}}" data-key="pkHours" bindinput="onFieldInput" />
+      <view class="sub-text" style="margin-bottom: 6rpx;">鱼票钓费（元）</view>
+      <input class="m-input" type="digit" placeholder="如：120" value="{{pkFee}}" data-key="pkFee" bindinput="onFieldInput" />
+      <view class="sub-text" style="margin-bottom: 6rpx;">回鱼标准（固定如「固定回鱼 5元/斤」，阶梯如「小于40斤/1元 | 40-100斤/2元 | 大于100斤/0元」）</view>
+      <input class="m-input" placeholder="填写固定单价或阶梯回鱼规则" value="{{pkTiersText}}" data-key="pkTiersText" bindinput="onFieldInput" />
+      <view class="btn-primary" bindtap="savePackage">保存套餐</view>
+    </view>
+  </view>
+
+  <!-- 弹窗：粘贴文本批量导入钓场 -->
+  <view wx:if="{{showImportModal}}" class="modal-mask" bindtap="closeModals">
+    <view class="modal-sheet" catchtap="true">
+      <view class="section-title" style="margin-bottom: 12rpx;">粘贴文本导入钓场收费与回鱼标准</view>
+      <view class="sub-text" style="margin-bottom: 16rpx;">每行一条，支持固定单价或阶梯回鱼自动解析：</view>
+      <textarea class="m-textarea" value="{{importText}}" data-key="importText" bindinput="onFieldInput" />
+      <view class="btn-success" style="margin-top: 20rpx;" bindtap="runPondImport">一键解析导入</view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,12 @@
+<view wx:if="{{!hidden}}" class="glass-tab-bar">
+  <view
+    wx:for="{{list}}"
+    wx:key="pagePath"
+    class="glass-tab-item {{selected === index ? 'glass-tab-active' : ''}}"
+    data-index="{{index}}"
+    bindtap="switchTab"
+  >
+    <view class="tab-icon icon-{{item.key}} {{selected === index ? 'icon-' + item.key + '-on' : ''}}"></view>
+    <text class="glass-tab-text">{{item.text}}</text>
+  </view>
+</view>

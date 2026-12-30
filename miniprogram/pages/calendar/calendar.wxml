@@ -1,0 +1,112 @@
+<view class="page-wrap">
+  <!-- 顶部月份切换与选手出勤筛选 -->
+  <view class="card card-blue">
+    <view class="card-body">
+      <view class="row-between" style="margin-bottom: 18rpx;">
+        <picker mode="date" value="{{selectedDate}}" bindchange="onPickDate">
+          <view class="row-center">
+            <view class="ui-icon i-calendar"></view>
+            <text class="section-title">{{year}}年{{month}}月 ▾</text>
+          </view>
+        </picker>
+        <view class="row-center" style="gap: 10rpx;">
+          <view class="nav-arrow" bindtap="jumpToday">今天</view>
+          <view class="nav-arrow" data-delta="-1" bindtap="shiftMonth">◀</view>
+          <view class="nav-arrow" data-delta="1" bindtap="shiftMonth">▶</view>
+        </view>
+      </view>
+
+      <view class="chip-wrap">
+        <view class="chip {{filterPlayerId === 'all' ? 'chip-active' : ''}}" data-id="all" bindtap="selectFilter">
+          全员({{activeDayCount}}天)
+        </view>
+        <view wx:for="{{playerChips}}" wx:key="id"
+          class="chip {{filterPlayerId === item.id ? 'chip-active' : ''}}"
+          data-id="{{item.id}}" bindtap="selectFilter">
+          <view class="legend-dot" style="background: {{filterPlayerId === item.id ? '#ffffff' : item.color}};"></view>
+          <text>{{item.name}}·{{item.count}}次</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 极简清爽月历网格（彩色小圆点，绝不拥挤） -->
+  <view class="card">
+    <view class="card-body">
+      <view class="cal-grid cal-week">
+        <view wx:for="{{weekHeaders}}" wx:key="*this" class="week-cell">{{item}}</view>
+      </view>
+      <view class="cal-grid">
+        <block wx:for="{{cells}}" wx:key="key">
+          <view wx:if="{{item.empty}}" class="day-cell"></view>
+          <view wx:else
+            class="day-cell {{item.dateKey === selectedDate ? 'day-selected' : (item.hasActivity ? 'day-active' : '')}}"
+            data-date="{{item.dateKey}}" bindtap="selectDate">
+            <text class="day-num">{{item.day}}</text>
+            <view class="dot-row">
+              <view wx:for="{{item.dots}}" wx:for-item="dotColor" wx:key="*this"
+                class="cal-dot"
+                style="background: {{item.dateKey === selectedDate ? '#ffffff' : dotColor}};"></view>
+            </view>
+          </view>
+        </block>
+      </view>
+    </view>
+  </view>
+
+  <!-- 选中日期出勤详情 -->
+  <view class="card card-blue">
+    <view class="card-header">
+      <text class="section-title">{{selectedDate}} 出勤详情</text>
+      <text style="font-size: 22rpx; color: #2563eb; font-weight: 600;">
+        {{selectedDayMatches.length > 0 ? ('共 ' + selectedDayMatches.length + ' 场') : '无出勤记录'}}
+      </text>
+    </view>
+    <view class="card-body">
+      <view wx:if="{{selectedDayMatches.length === 0}}" class="sub-text" style="text-align:center; padding: 32rpx 0;">
+        当日暂无垂钓记录
+      </view>
+
+      <view wx:for="{{selectedDayMatches}}" wx:key="_id" class="match-block">
+        <view class="row-between" style="margin-bottom: 12rpx;">
+          <view>
+            <view class="row-center">
+              <view class="ui-icon ui-icon-sm i-pin"></view>
+              <text style="font-size: 26rpx; font-weight: 700;">{{item.pondName}}</text>
+            </view>
+            <view class="sub-text" wx:if="{{item.packageName}}">{{item.packageName}} · ¥{{item.fee}}</view>
+          </view>
+          <view class="row-center" style="gap: 12rpx;">
+            <text class="poster-link" data-id="{{item._id}}" bindtap="generateMatchPoster">战报图</text>
+            <text wx:if="{{isAdmin}}" class="del-link" data-id="{{item._id}}" bindtap="deleteMatch">删除</text>
+          </view>
+        </view>
+
+        <view wx:for="{{item.entries}}" wx:for-item="entry" wx:key="playerId" class="entry-row">
+          <view class="row-center" style="gap: 12rpx; flex-wrap: wrap;">
+            <view class="avatar-circle" style="width: 44rpx; height: 44rpx; font-size: 20rpx; background: {{entry.avatarColor}};">
+              {{entry.avatarText}}
+            </view>
+            <text style="font-size: 24rpx; font-weight: 700;">{{entry.name}}</text>
+            <text class="sub-text">{{entry.weight}}斤{{entry.fishCount ? (' · ' + entry.fishCount + '尾') : ''}}</text>
+            <text wx:if="{{entry.shangAnPoints > 0}}" class="badge-green">上岸+2</text>
+            <text wx:if="{{entry.zhanMaPoints > 0}}" class="badge-rose">斩马+2</text>
+          </view>
+          <text style="font-size: 26rpx; font-weight: 800; color: #2563eb;">+{{entry.totalPoints}}分</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <canvas type="2d" id="matchPosterCanvas" class="hidden-canvas"></canvas>
+
+  <view wx:if="{{showPosterModal}}" class="poster-mask" bindtap="closePosterModal">
+    <view class="poster-dialog" catchtap="true">
+      <image class="poster-img" src="{{posterImagePath}}" mode="widthFix"></image>
+      <view class="row-between" style="margin-top: 20rpx; gap: 16rpx;">
+        <view class="btn-outline" style="flex:1;" bindtap="closePosterModal">关闭</view>
+        <view class="btn-primary" style="flex:2;" bindtap="handleSavePoster">保存到相册发微信群</view>
+      </view>
+    </view>
+  </view>
+</view>

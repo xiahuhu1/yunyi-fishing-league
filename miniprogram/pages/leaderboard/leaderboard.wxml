@@ -1,0 +1,159 @@
+<view class="page-wrap">
+  <!-- 顶部实时开钓提示条 -->
+  <view class="live-banner" bindtap="goCheckin">
+    <view class="row-center">
+      <view class="live-dot {{activeFishingCount > 0 ? '' : 'dot-idle'}}"></view>
+      <view>
+        <view class="live-title">
+          {{activeFishingCount > 0 ? ('当前 ' + activeFishingCount + ' 人正在水边开钓！') : '水边暂无人开钓，快去开机！'}}
+        </view>
+        <view class="sub-text">
+          {{activeFishingCount > 0 ? (activeFishingNames + ' 正在实时计时中') : '点击进入开钓签到与本人报重'}}
+        </view>
+      </view>
+    </view>
+    <text class="live-link">看计时 →</text>
+  </view>
+
+  <!-- 首次使用初始化引导 -->
+  <view wx:if="{{needInit}}" class="card card-blue">
+    <view class="card-body" style="text-align:center; padding: 48rpx 32rpx;">
+      <view class="section-title">欢迎来到「黑坑上岸记」</view>
+      <view class="sub-text" style="margin: 16rpx 0 32rpx;">
+        点击下方按钮一键初始化 2027 赛季、5 位初始大师（五福虎/速斗万/红龙水/速斗豹/恒瑞火）及杭州 5 大常去黑坑钓场。
+      </view>
+      <view class="btn-primary" bindtap="handleInitLeague">初始化 2027 赛季</view>
+    </view>
+  </view>
+
+  <!-- 赛季主横幅 -->
+  <view wx:else>
+    <view class="hero-card">
+      <view class="row-between">
+        <view>
+          <view class="hero-sub">{{seasonName}} · 云医竞钓大师积分赛</view>
+          <view class="hero-title">实时积分排行榜</view>
+        </view>
+        <view class="row-center" style="gap: 10rpx;">
+          <view class="hero-btn row-center" bindtap="copyGroupReport">
+            <view class="ui-icon ui-icon-sm i-copy-w"></view>
+            <text>播报</text>
+          </view>
+          <view class="hero-btn hero-btn-gold" bindtap="handleGeneratePoster">生成海报</view>
+        </view>
+      </view>
+      <view class="hero-stats">
+        <view class="stat-item">
+          <view class="stat-num">{{matchCount}}</view>
+          <view class="stat-label">总场次</view>
+        </view>
+        <view class="stat-item">
+          <view class="stat-num">{{totalWeight}}</view>
+          <view class="stat-label">总重量(斤)</view>
+        </view>
+        <view class="stat-item">
+          <view class="stat-num">{{totalFishCount}}</view>
+          <view class="stat-label">总尾数(尾)</view>
+        </view>
+        <view class="stat-item">
+          <view class="stat-num">{{totalShangAn}}/{{totalZhanMa}}</view>
+          <view class="stat-label">上岸/斩马</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 趣味荣誉勋章墙（自动评选，有比赛记录时自动展示） -->
+    <view wx:if="{{awards.length > 0}}" class="card card-blue">
+      <view class="card-header">
+        <text class="section-title">趣味荣誉勋章榜</text>
+        <text class="sub-text">系统自动评选</text>
+      </view>
+      <view class="card-body award-grid">
+        <view wx:for="{{awards}}" wx:key="key" class="award-chip">
+          <view class="award-title">{{item.title}}</view>
+          <view class="award-name">{{item.playerName}}</view>
+          <view class="award-desc">{{item.desc}}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 排行榜卡片 -->
+    <view wx:for="{{standings}}" wx:key="playerId" class="card">
+      <view class="card-body">
+        <view class="row-between">
+          <view class="row-center" style="gap: 18rpx;">
+            <view class="rank-pill {{item.rankNum <= 3 ? ('rank-' + item.rankNum) : ''}}">{{item.rankNum}}</view>
+            <view class="avatar-circle" style="background: {{item.avatarColor}};">{{item.avatarText}}</view>
+            <view>
+              <view class="row-center" style="gap: 8rpx; flex-wrap: wrap;">
+                <text class="player-name">{{item.name}}</text>
+                <text class="badge-blue">{{item.tierShort}}</text>
+                <text wx:for="{{item.funBadges}}" wx:for-item="bTitle" wx:key="*this" class="badge-gold">{{bTitle}}</text>
+              </view>
+              <view class="sub-text" style="margin-top: 6rpx;">
+                上岸 {{item.shangAnCount}}次 · 斩马 {{item.zhanMaCount}}次
+              </view>
+            </view>
+          </view>
+          <view style="text-align: right;">
+            <view class="score-num">{{item.seasonPoints}}</view>
+            <view class="sub-text">赛季积分</view>
+          </view>
+        </view>
+
+        <!-- 个人核心统计条：总重量 / 总尾数 / 总出勤 / 净盈亏 -->
+        <view class="player-metrics">
+          <view class="metric-cell">
+            <text class="metric-val">{{item.totalWeight || 0}}斤</text>
+            <text class="metric-lbl">总重量</text>
+          </view>
+          <view class="metric-cell">
+            <text class="metric-val">{{item.totalFishCount || 0}}尾</text>
+            <text class="metric-lbl">总尾数</text>
+          </view>
+          <view class="metric-cell">
+            <text class="metric-val">{{item.matchCount || 0}}次</text>
+            <text class="metric-lbl">总出勤</text>
+          </view>
+          <view class="metric-cell">
+            <text class="metric-val" style="color: {{item.totalProfit >= 0 ? '#059669' : '#e11d48'}};">{{item.profitText}}</text>
+            <text class="metric-lbl">净盈亏</text>
+          </view>
+        </view>
+
+        <view class="progress-wrap">
+          <view class="row-between sub-text" style="margin-bottom: 8rpx;">
+            <text>晋级进度 ({{item.progress}}/100)</text>
+            <text>{{item.remainPoints > 0 ? ('还差 ' + item.remainPoints + ' 分升「' + item.nextTier + '」') : '已达最高荣誉'}}</text>
+          </view>
+          <view class="progress-track">
+            <view class="progress-bar" style="width: {{item.progress < 4 ? 4 : item.progress}}%;"></view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 管理员快捷记一场按钮 -->
+    <view wx:if="{{isAdmin}}" class="btn-primary row-center" style="margin-top: 12rpx; justify-content: center;" bindtap="goRecord">
+      <view class="ui-icon i-plus-w"></view>
+      <text>登记一场比赛</text>
+    </view>
+    <view wx:else class="sub-text" style="text-align:center; padding: 12rpx 0;">
+      当前为选手模式 · 可在「开钓中」本人签到并上报渔获成绩
+    </view>
+  </view>
+
+  <!-- 隐藏的 Canvas 2D 海报画布 -->
+  <canvas type="2d" id="posterCanvas" class="hidden-canvas"></canvas>
+
+  <!-- 海报预览与保存弹窗 -->
+  <view wx:if="{{showPosterModal}}" class="poster-mask" bindtap="closePosterModal">
+    <view class="poster-dialog" catchtap="true">
+      <image class="poster-img" src="{{posterImagePath}}" mode="widthFix"></image>
+      <view class="row-between" style="margin-top: 20rpx; gap: 16rpx;">
+        <view class="btn-outline" style="flex:1;" bindtap="closePosterModal">关闭</view>
+        <view class="btn-primary" style="flex:2;" bindtap="handleSavePoster">保存到相册发微信群</view>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,248 @@
+const app = getApp();
+const { callCloud, getTodayStr } = require('../../utils/cloud');
+const { drawMatchPoster, savePosterToAlbum } = require('../../utils/poster');
+
+Page({
+  data: {
+    isAdmin: false,
+    year: 2027,
+    month: 1,
+    selectedDate: '',
+    filterPlayerId: 'all',
+    weekHeaders: ['日', '一', '二', '三', '四', '五', '六'],
+    players: [],
+    playerChips: [],
+    activeDayCount: 0,
+    cells: [],
+    selectedDayMatches: [],
+    allMonthMatches: [],
+    showPosterModal: false,
+    posterImagePath: ''
+  },
+
+  setTabBarHidden(hidden) {
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().setData({ hidden });
+    }
+  },
+
+  onLoad() {
+    const today = getTodayStr();
+    const parts = today.split('-');
+    this.setData({
+      year: Number(parts[0]),
+      month: Number(parts[1]),
+      selectedDate: today
+    });
+  },
+
+  onShow() {
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().setData({ selected: 2 });
+    }
+    this.loadMonth();
+  },
+
+  async loadMonth() {
+    this.buildCalendar();
+    await app.refreshAuth();
+    const user = app.globalData.user || {};
+    const players = app.globalData.players || [];
+    const monthStr = `${this.data.year}-${String(this.data.month).padStart(2, '0')}`;
+
+    const res = await callCloud(
+      'matchService',
+      { action: 'list', seasonId: `season_${this.data.year}`, monthPrefix: monthStr },
+      { silent: true }
+    ).catch(() => null);
+
+    const matches = (res && res.matches) || [];
+    this.setData({
+      isAdmin: user.role === 'admin',
+      players,
+      allMonthMatches: matches
+    });
+    this.buildCalendar();
+  },
+
+  buildCalendar() {
+    const { year, month, players, allMonthMatches, filterPlayerId } = this.data;
+    const monthStr = `${year}-${String(month).padStart(2, '0')}`;
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const firstDay = new Date(year, month - 1, 1).getDay();
+
+    const playerMap = {};
+    const attendCounts = {};
+    players.forEach(p => {
+      playerMap[p._id] = p;
+      attendCounts[p._id] = 0;
+    });
+
+    const dayMap = {};
+    allMonthMatches.forEach(m => {
+      (m.entries || []).forEach(e => {
+        if (attendCounts[e.playerId] !== undefined) attendCounts[e.playerId] += 1;
+      });
+      const visibleEntries = filterPlayerId === 'all'
+        ? (m.entries || [])
+        : (m.entries || []).filter(e => e.playerId === filterPlayerId);
+      if (visibleEntries.length === 0) return;
+
+      if (!dayMap[m.matchDate]) dayMap[m.matchDate] = { dots: [], dotSet: new Set(), matches: [] };
+      visibleEntries.forEach(e => {
+        if (!dayMap[m.matchDate].dotSet.has(e.playerId)) {
+          dayMap[m.matchDate].dotSet.add(e.playerId);
+          const p = playerMap[e.playerId] || { avatarColor: '#2563eb' };
+          dayMap[m.matchDate].dots.push(p.avatarColor);
+        }
+      });
+      dayMap[m.matchDate].matches.push(m);
+    });
+
+    const cells = [];
+    for (let i = 0; i < firstDay; i++) {
+      cells.push({ empty: true, key: `empty_${i}` });
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateKey = `${monthStr}-${String(d).padStart(2, '0')}`;
+      const info = dayMap[dateKey];
+      cells.push({
+        empty: false,
+        key: dateKey,
+        day: d,
+        dateKey,
+        dots: info ? info.dots : [],
+        hasActivity: Boolean(info && info.dots.length > 0)
+      });
+    }
+
+    // 若当前选中日期不在本月，默认选中本月有记录的第一天或 1 号
+    let selectedDate = this.data.selectedDate;
+    if (!selectedDate.startsWith(monthStr)) {
+      const firstActive = Object.keys(dayMap).sort()[0];
+      selectedDate = firstActive || `${monthStr}-01`;
+    }
+
+    const selectedDayMatches = ((dayMap[selectedDate] && dayMap[selectedDate].matches) || []).map(m => ({
+      ...m,
+      entries: (m.entries || []).map(e => {
+        const p = playerMap[e.playerId] || {};
+        return {
+          ...e,
+          avatarText: p.avatarText || (e.name || '').slice(-1),
+          avatarColor: p.avatarColor || '#2563eb'
+        };
+      })
+    }));
+
+    const playerChips = players.map(p => ({
+      id: p._id,
+      name: p.name,
+      color: p.avatarColor || '#2563eb',
+      count: attendCounts[p._id] || 0
+    }));
+
+    this.setData({
+      selectedDate,
+      cells,
+      activeDayCount: Object.keys(dayMap).length,
+      playerChips,
+      selectedDayMatches
+    });
+  },
+
+  shiftMonth(e) {
+    const delta = Number(e.currentTarget.dataset.delta);
+    let { year, month } = this.data;
+    month += delta;
+    if (month > 12) { month = 1; year += 1; }
+    if (month < 1) { month = 12; year -= 1; }
+    this.setData({ year, month, selectedDate: `${year}-${String(month).padStart(2, '0')}-01` });
+    this.loadMonth();
+  },
+
+  selectFilter(e) {
+    this.setData({ filterPlayerId: e.currentTarget.dataset.id });
+    this.buildCalendar();
+  },
+
+  selectDate(e) {
+    const dateKey = e.currentTarget.dataset.date;
+    if (!dateKey) return;
+    this.setData({ selectedDate: dateKey });
+    this.buildCalendar();
+  },
+
+  onPickDate(e) {
+    const dateKey = e.detail.value;
+    if (!dateKey) return;
+    const parts = dateKey.split('-');
+    const y = Number(parts[0]);
+    const m = Number(parts[1]);
+    const needReload = y !== this.data.year || m !== this.data.month;
+    this.setData({ year: y, month: m, selectedDate: dateKey });
+    if (needReload) {
+      this.loadMonth();
+    } else {
+      this.buildCalendar();
+    }
+  },
+
+  jumpToday() {
+    const today = getTodayStr();
+    const parts = today.split('-');
+    this.setData({
+      year: Number(parts[0]),
+      month: Number(parts[1]),
+      selectedDate: today
+    });
+    this.loadMonth();
+  },
+
+  deleteMatch(e) {
+    const matchId = e.currentTarget.dataset.id;
+    wx.showModal({
+      title: '删除该场比赛？',
+      content: '删除后系统将自动按 2027 赛制重新计算全赛季积分与段位。',
+      success: async res => {
+        if (!res.confirm) return;
+        const delRes = await callCloud('matchService', { action: 'delete', matchId }, { loadingText: '删除并重算中...' });
+        if (delRes && delRes.ok) {
+          wx.showToast({ title: '已删除并完成重算', icon: 'success' });
+          this.loadMonth();
+        }
+      }
+    });
+  },
+
+  async generateMatchPoster(e) {
+    const matchId = e.currentTarget.dataset.id;
+    const match = this.data.selectedDayMatches.find(m => m._id === matchId);
+    if (!match) return;
+    wx.showLoading({ title: '生成单场战报图...', mask: true });
+    try {
+      const path = await drawMatchPoster(this, 'matchPosterCanvas', match);
+      wx.hideLoading();
+      this.setTabBarHidden(true);
+      this.setData({ posterImagePath: path, showPosterModal: true });
+    } catch (err) {
+      wx.hideLoading();
+      console.error('match poster error:', err);
+      wx.showToast({ title: '海报生成失败', icon: 'none' });
+    }
+  },
+
+  closePosterModal() {
+    this.setData({ showPosterModal: false });
+    this.setTabBarHidden(false);
+  },
+
+  async handleSavePoster() {
+    if (!this.data.posterImagePath) return;
+    try {
+      await savePosterToAlbum(this.data.posterImagePath);
+    } catch (_) {
+      // handled in helper
+    }
+  }
+});
