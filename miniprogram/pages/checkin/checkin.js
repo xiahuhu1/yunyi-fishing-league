@@ -7,16 +7,26 @@ Page({
     isAdmin: false,
     myPlayerId: '',
     myPlayerName: '',
-    rooms: [],
+    // 模块 A：正常出勤（积分赛）
+    sessions: [],
     activeCount: 0,
+    unsettledCount: 0,
+    canSettleMulti: false,
+    myActiveFishing: false,
     ponds: [],
     selectedPondIndex: 0,
     selectedPkgIndex: 0,
     currentPond: null,
     currentPkg: null,
-    // 报重弹窗
+    // 模块 B：独立彩头掐鱼（不影响积分）
+    bets: [],
+    stakePresets: ['一瓶冰可乐', '一杯瑞幸咖啡', '一顿夜宵烧烤', '一包鲤鱼饵'],
+    showBetModal: false,
+    betStakeInput: '一瓶冰可乐',
+    // 报重弹窗（共用：type='session' | 'bet'）
     showReportModal: false,
-    reportingRoomId: '',
+    reportTargetType: 'session',
+    reportTargetId: '',
     reportWeight: '',
     reportFishCount: '',
     reportPreviewText: '',
@@ -50,11 +60,8 @@ Page({
   startTicker() {
     this.stopTicker();
     this.timer = setInterval(() => {
-      const hasFishing = this.data.rooms.some(
-        r => r.status === 'open' && (r.participants || []).some(p => p.status === 'fishing')
-      );
-      if (!hasFishing) return;
-      this.setData({ rooms: this.decorateRooms(this.data.rooms) });
+      if (!this.data.sessions.some(s => s.status === 'fishing')) return;
+      this.setData({ sessions: this.decorateSessions(this.data.sessions) });
     }, 1000);
   },
 
@@ -65,35 +72,32 @@ Page({
     }
   },
 
-  decorateRooms(rawRooms) {
+  decorateSessions(rawList) {
     const now = Date.now();
-    const myId = this.data.myPlayerId;
-    return rawRooms.map(r => {
-      const plannedMs = (Number(r.plannedHours) || 4) * 3600 * 1000;
-      const participants = (r.participants || []).map(p => {
-        const end = p.status === 'fishing' ? now : (p.endTime || now);
-        const elapsedMs = Math.max(0, end - p.startTime);
-        const pct = Math.min(100, Math.round((elapsedMs / plannedMs) * 100));
-        return {
-          ...p,
-          elapsedText: formatElapsed(elapsedMs),
-          pct
-        };
-      });
-      const joined = Boolean(myId && participants.some(p => p.playerId === myId));
-      const myPart = participants.find(p => p.playerId === myId) || null;
-      const allReported = participants.length > 0 && participants.every(p => p.status === 'reported');
-      const confirmedCount = participants.filter(p => p.confirmed).length;
-
+    return rawList.map(s => {
+      const end = s.status === 'fishing' ? now : (s.endTime || now);
+      const elapsedMs = Math.max(0, end - s.startTime);
+      const plannedMs = (Number(s.plannedHours) || 4) * 3600 * 1000;
+      const pct = Math.min(100, Math.round((elapsedMs / plannedMs) * 100));
       return {
-        ...r,
-        shortPkgName: String(r.packageName || '').replace('【随到随钓】', ''),
-        participants,
+        ...s,
+        elapsedText: formatElapsed(elapsedMs),
+        pct,
+        shortPkgName: String(s.packageName || '').replace('【随到随钓】', '')
+      };
+    });
+  },
+
+  decorateBets(rawBets, myPlayerId) {
+    return rawBets.map(b => {
+      const parts = b.participants || [];
+      const joined = Boolean(myPlayerId && parts.some(p => p.playerId === myPlayerId));
+      const allReported = parts.length >= 2 && parts.every(p => p.reported);
+      return {
+        ...b,
         joined,
-        myPart,
         allReported,
-        confirmedCount,
-        totalCount: participants.length
+        count: parts.length
       };
     });
   },
@@ -116,24 +120,44 @@ Page({
     const pkgIdx = Math.min(this.data.selectedPkgIndex, Math.max(0, pkgs.length - 1));
     const currentPkg = pkgs[pkgIdx] || null;
 
+    const sessions = this.decorateSessions((checkinRes && checkinRes.sessions) || []);
+    const activeCount = sessions.filter(s => s.status === 'fishing').length;
+    const unsettled = sessions.filter(s => !s.settled);
+    const uniqueUnsettled = new Set(unsettled.map(s => s.playerId)).size;
+    const canSettleMulti = uniqueUnsettled >= 2 && unsettled.every(s => s.status === 'reported');
+    const myActiveFishing = Boolean(user.playerId && sessions.some(s => s.playerId === user.playerId && s.status === 'fishing'));
+    const bets = this.decorateBets((checkinRes && checkinRes.bets) || [], user.playerId);
+
     this.setData({
       isAdmin: user.role === 'admin',
       myPlayerId: user.playerId || '',
-      myPlayerName: me ? me.name : ''
-    });
-
-    const rooms = this.decorateRooms((checkinRes && checkinRes.rooms) || []);
-    const activeCount = (checkinRes && checkinRes.sessions ? checkinRes.sessions.length : 0);
-
-    this.setData({
-      rooms,
+      myPlayerName: me ? me.name : '',
+      sessions,
       activeCount,
+      unsettledCount: uniqueUnsettled,
+      canSettleMulti,
+      myActiveFishing,
       ponds,
       selectedPondIndex: pondIdx,
       selectedPkgIndex: pkgIdx,
       currentPond,
-      currentPkg
+      currentPkg,
+      bets
     });
+  },
+
+  ensureBound() {
+    if (!this.data.myPlayerId) {
+      wx.showModal({
+        title: '请先绑定本人身份',
+        content: '为了防作弊，开机签到或参与彩头掐鱼前必须先绑定您自己的选手身份。是否前往「档案」页绑定？',
+        success: res => {
+          if (res.confirm) wx.switchTab({ url: '/pages/profile/profile' });
+        }
+      });
+      return false;
+    }
+    return true;
   },
 
   selectPond(e) {
@@ -153,21 +177,7 @@ Page({
     this.setData({ selectedPkgIndex: idx, currentPkg: pkg });
   },
 
-  ensureBound() {
-    if (!this.data.myPlayerId) {
-      wx.showModal({
-        title: '请先绑定本人身份',
-        content: '为了防作弊，发起或加入掐鱼局前必须先绑定您自己的选手身份。是否前往「档案」页绑定？',
-        success: res => {
-          if (res.confirm) wx.switchTab({ url: '/pages/profile/profile' });
-        }
-      });
-      return false;
-    }
-    return true;
-  },
-
-  async handleCreateRoom() {
+  async handleStartFishing() {
     if (!this.ensureBound()) return;
     if (!this.data.currentPond || !this.data.currentPkg) {
       wx.showToast({ title: '请先选择钓场与套餐', icon: 'none' });
@@ -175,48 +185,46 @@ Page({
     }
     const res = await callCloud(
       'checkinService',
-      {
-        action: 'createRoom',
-        pondId: this.data.currentPond._id,
-        packageId: this.data.currentPkg.id
-      },
-      { loadingText: '正在发起掐鱼局...' }
+      { action: 'startFishing', pondId: this.data.currentPond._id, packageId: this.data.currentPkg.id },
+      { loadingText: '正在开机签到...' }
     );
     if (res && res.ok) {
-      wx.showToast({ title: '已开局并开始计时！兄弟们可直接加入', icon: 'none', duration: 2400 });
-      this.loadData();
-    }
-  },
-
-  async handleJoinRoom(e) {
-    if (!this.ensureBound()) return;
-    const roomId = e.currentTarget.dataset.roomid;
-    const res = await callCloud(
-      'checkinService',
-      { action: 'joinRoom', roomId },
-      { loadingText: '加入本场掐鱼...' }
-    );
-    if (res && res.ok) {
-      wx.showToast({ title: '已加入本局并开始计时！', icon: 'success' });
+      wx.showToast({ title: '开机成功！祝今日爆护上岸', icon: 'none' });
       this.loadData();
     }
   },
 
   openSelfReport(e) {
-    const roomId = e.currentTarget.dataset.roomid;
-    const room = this.data.rooms.find(r => r._id === roomId);
-    if (!room || !room.myPart) return;
-    const wStr = room.myPart.weight !== null && room.myPart.weight !== undefined ? String(room.myPart.weight) : '';
-    const fStr = room.myPart.fishCount ? String(room.myPart.fishCount) : '';
+    const session = this.data.sessions.find(s => s._id === e.currentTarget.dataset.id);
+    if (!session || session.playerId !== this.data.myPlayerId) return;
+    const wStr = session.reportedWeight !== null && session.reportedWeight !== undefined ? String(session.reportedWeight) : '';
+    const fStr = session.reportedFishCount !== null && session.reportedFishCount !== undefined ? String(session.reportedFishCount) : '';
     this.setTabBarHidden(true);
     this.setData({
       showReportModal: true,
-      reportingRoomId: roomId,
+      reportTargetType: 'session',
+      reportTargetId: session._id,
       reportWeight: wStr,
       reportFishCount: fStr,
-      reportReceiptFileId: room.myPart.receiptFileId || ''
+      reportReceiptFileId: session.receiptFileId || ''
     });
-    this.updateReportPreview(wStr, room);
+    this.updateReportPreview(wStr, session);
+  },
+
+  openBetReport(e) {
+    const betId = e.currentTarget.dataset.betid;
+    const bet = this.data.bets.find(b => b._id === betId);
+    const me = bet && (bet.participants || []).find(p => p.playerId === this.data.myPlayerId);
+    if (!me) return;
+    this.setTabBarHidden(true);
+    this.setData({
+      showReportModal: true,
+      reportTargetType: 'bet',
+      reportTargetId: betId,
+      reportWeight: me.weight !== null && me.weight !== undefined ? String(me.weight) : '',
+      reportFishCount: '',
+      reportPreviewText: '彩头掐鱼仅比拼单场总重量，绝不影响积分榜'
+    });
   },
 
   closeSelfReport() {
@@ -226,19 +234,21 @@ Page({
 
   onReportWeightInput(e) {
     const val = e.detail.value;
-    const room = this.data.rooms.find(r => r._id === this.data.reportingRoomId);
     this.setData({ reportWeight: val });
-    this.updateReportPreview(val, room);
+    if (this.data.reportTargetType === 'session') {
+      const s = this.data.sessions.find(x => x._id === this.data.reportTargetId);
+      this.updateReportPreview(val, s);
+    }
   },
 
   onReportFishCountInput(e) {
     this.setData({ reportFishCount: e.detail.value });
   },
 
-  updateReportPreview(val, room) {
-    if (!room || !room.pkgSnapshot) return;
+  updateReportPreview(val, session) {
+    if (!session || !session.pkgSnapshot) return;
     const w = parseFloat(val) || 0;
-    const res = evaluateShangAn({ weight: w, fee: room.fee, pkg: room.pkgSnapshot });
+    const res = evaluateShangAn({ weight: w, fee: session.fee, pkg: session.pkgSnapshot });
     this.setData({
       reportPreviewText: `命中 ${res.appliedRate}元/斤 ➔ 预计回鱼 ¥${res.returnAmount}（${res.isShangAn ? '已达上岸线 +2分' : '未达上岸线'}）`
     });
@@ -267,11 +277,25 @@ Page({
       wx.showToast({ title: '请输入有效的渔获重量', icon: 'none' });
       return;
     }
+
+    if (this.data.reportTargetType === 'bet') {
+      const r = await callCloud(
+        'checkinService',
+        { action: 'reportBetWeight', betId: this.data.reportTargetId, weight: w },
+        { loadingText: '提交掐鱼重量...' }
+      );
+      if (r && r.ok) {
+        this.closeSelfReport();
+        wx.showToast({ title: '已记录掐鱼重量', icon: 'success' });
+        this.loadData();
+      }
+      return;
+    }
+
     const res = await callCloud(
       'checkinService',
       {
-        action: 'reportInRoom',
-        roomId: this.data.reportingRoomId,
+        action: 'selfReport',
         weight: w,
         fishCount: parseInt(this.data.reportFishCount, 10) || 0,
         receiptFileId: this.data.reportReceiptFileId
@@ -279,8 +303,7 @@ Page({
       { loadingText: '提交本人成绩...' }
     );
     if (res && res.ok) {
-      this.setData({ showReportModal: false });
-      this.setTabBarHidden(false);
+      this.closeSelfReport();
       if (res.autoSettled) {
         wx.showModal({
           title: '单人出勤已自动入榜！',
@@ -293,69 +316,117 @@ Page({
           }
         });
       } else {
-        wx.showToast({ title: '已报重！全员报完后互相确认即自动入榜', icon: 'none', duration: 2500 });
+        wx.showToast({ title: '已报重！全员报完点「结算今日积分赛」即可入榜', icon: 'none', duration: 2500 });
         this.loadData();
       }
     }
   },
 
-  async handleConfirmRoom(e) {
-    const roomId = e.currentTarget.dataset.roomid;
-    const res = await callCloud(
-      'checkinService',
-      { action: 'confirmInRoom', roomId },
-      { loadingText: '确认并核验结算...' }
-    );
+  async handleSettleTodayLeague() {
+    const res = await callCloud('checkinService', { action: 'settleTodayLeague' }, { loadingText: '正在结算今日积分赛...' });
     if (res && res.ok) {
-      if (res.autoSettled) {
-        wx.showModal({
-          title: '本场掐鱼已自动结算入榜！',
-          content: '全员已互认成绩无误，积分榜、出勤日历、盈亏账本与宿敌战绩均已自动更新。',
-          confirmText: '去看积分榜',
-          cancelText: '留在当前页',
-          success: m => {
-            if (m.confirm) wx.switchTab({ url: '/pages/leaderboard/leaderboard' });
-            else this.loadData();
-          }
-        });
-      } else {
-        wx.showToast({ title: '您已确认，等待其他同局钓友确认', icon: 'none', duration: 2400 });
-        this.loadData();
-      }
+      wx.showModal({
+        title: '今日积分赛已结算入榜！',
+        content: '全员动态名次分、上岸分、斩马分与盈亏账本已自动更新。',
+        confirmText: '去看积分榜',
+        cancelText: '留在当前页',
+        success: m => {
+          if (m.confirm) wx.switchTab({ url: '/pages/leaderboard/leaderboard' });
+          else this.loadData();
+        }
+      });
     }
   },
 
-  handleCancelRoom(e) {
-    const roomId = e.currentTarget.dataset.roomid;
+  // ========== 独立彩头掐鱼操作（不影响积分） ==========
+  openBetModal() {
+    if (!this.ensureBound()) return;
+    this.setTabBarHidden(true);
+    this.setData({ showBetModal: true, betStakeInput: '一瓶冰可乐' });
+  },
+
+  closeBetModal() {
+    this.setData({ showBetModal: false });
+    this.setTabBarHidden(false);
+  },
+
+  selectStakePreset(e) {
+    this.setData({ betStakeInput: e.currentTarget.dataset.stake });
+  },
+
+  onStakeInput(e) {
+    this.setData({ betStakeInput: e.detail.value });
+  },
+
+  async submitCreateBet() {
+    const stake = String(this.data.betStakeInput || '').trim();
+    if (!stake) {
+      wx.showToast({ title: '请填写彩头内容', icon: 'none' });
+      return;
+    }
+    const res = await callCloud('checkinService', { action: 'createBet', stake }, { loadingText: '发起彩头掐鱼...' });
+    if (res && res.ok) {
+      this.closeBetModal();
+      wx.showToast({ title: '彩头局已发起！快叫兄弟接招', icon: 'none' });
+      this.loadData();
+    }
+  },
+
+  async handleJoinBet(e) {
+    if (!this.ensureBound()) return;
+    const betId = e.currentTarget.dataset.betid;
+    const res = await callCloud('checkinService', { action: 'joinBet', betId }, { loadingText: '接招参战中...' });
+    if (res && res.ok) {
+      wx.showToast({ title: '已接招！干就完了', icon: 'success' });
+      this.loadData();
+    }
+  },
+
+  async handleFinishBet(e) {
+    const betId = e.currentTarget.dataset.betid;
+    const res = await callCloud('checkinService', { action: 'finishBet', betId }, { loadingText: '揭晓胜负...' });
+    if (res && res.ok) {
+      wx.showModal({
+        title: '彩头掐鱼揭晓！',
+        content: res.resultSummary || '平局收场，各自免单！',
+        showCancel: false
+      });
+      this.loadData();
+    }
+  },
+
+  async handleFulfillBet(e) {
+    const betId = e.currentTarget.dataset.betid;
+    const res = await callCloud('checkinService', { action: 'fulfillBet', betId }, { loadingText: '确认销账...' });
+    if (res && res.ok) {
+      wx.showToast({ title: '彩头已兑现销账！', icon: 'success' });
+      this.loadData();
+    }
+  },
+
+  handleCancelBet(e) {
+    const betId = e.currentTarget.dataset.betid;
     wx.showModal({
-      title: '取消该掐鱼局？',
-      content: '仅可取消尚未结算的房间，确认取消吗？',
-      success: async res => {
-        if (!res.confirm) return;
-        const r = await callCloud('checkinService', { action: 'cancelRoom', roomId }, { loadingText: '取消中...' });
-        if (r && r.ok) {
-          wx.showToast({ title: '已取消本局', icon: 'success' });
+      title: '取消该彩头局？',
+      content: '确认取消这场彩头掐鱼吗？',
+      success: async m => {
+        if (!m.confirm) return;
+        const res = await callCloud('checkinService', { action: 'cancelBet', betId }, { loadingText: '取消中...' });
+        if (res && res.ok) {
+          wx.showToast({ title: '已取消', icon: 'success' });
           this.loadData();
         }
       }
     });
   },
 
-  copyInviteText(e) {
-    const roomId = e.currentTarget.dataset.roomid;
-    const room = this.data.rooms.find(r => r._id === roomId);
-    if (!room) return;
-    const text = `【黑坑上岸记 · 掐鱼邀战】${room.creatorName} 已在「${room.pondName}」开竿（${room.shortPkgName} · ¥${room.fee}/${room.plannedHours}h），快打开小程序「开钓中」点「加入本场掐鱼」一起开干！`;
+  copyBetInvite(e) {
+    const bet = this.data.bets.find(b => b._id === e.currentTarget.dataset.betid);
+    if (!bet) return;
+    const text = `【黑坑上岸记 · 彩头掐鱼战书】${bet.creatorName} 发起一局额外掐鱼，彩头：「${bet.stake}」（不影响积分榜）！敢接招的打开小程序「开钓中」点「接招参战」！`;
     wx.setClipboardData({
       data: text,
-      success: () => wx.showToast({ title: '邀战文案已复制，快粘贴到微信群！', icon: 'none', duration: 2400 })
+      success: () => wx.showToast({ title: '战书已复制，快发群里下战书！', icon: 'none' })
     });
-  },
-
-  onShareAppMessage() {
-    return {
-      title: `快来加入「黑坑上岸记」掐鱼对决！`,
-      path: '/pages/checkin/checkin'
-    };
   }
 });
