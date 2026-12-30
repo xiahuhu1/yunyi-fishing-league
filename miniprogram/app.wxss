@@ -9,7 +9,7 @@ page {
 
 .page-wrap {
   padding: 24rpx;
-  padding-bottom: 180rpx;
+  padding-bottom: calc(220rpx + env(safe-area-inset-bottom));
 }
 
 .card {
