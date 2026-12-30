@@ -196,6 +196,42 @@
   overflow-y: auto;
 }
 
+.poster-actions {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 22rpx;
+}
+
+.poster-btn-cancel {
+  flex: 1;
+  height: 84rpx;
+  border-radius: 24rpx;
+  background: #f8fafc;
+  color: #475569;
+  border: 1.5rpx solid #cbd5e1;
+  font-size: 26rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.poster-btn-save {
+  flex: 2;
+  height: 84rpx;
+  border-radius: 24rpx;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  font-size: 26rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
 .metric-cell {
   display: flex;
   flex-direction: column;

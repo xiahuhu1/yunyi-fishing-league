@@ -150,9 +150,9 @@
   <view wx:if="{{showPosterModal}}" class="poster-mask" bindtap="closePosterModal">
     <view class="poster-dialog" catchtap="true">
       <image class="poster-img" src="{{posterImagePath}}" mode="widthFix"></image>
-      <view class="row-between" style="margin-top: 20rpx; gap: 16rpx;">
-        <view class="btn-outline" style="flex:1;" bindtap="closePosterModal">关闭</view>
-        <view class="btn-primary" style="flex:2;" bindtap="handleSavePoster">保存到相册发微信群</view>
+      <view class="poster-actions">
+        <view class="poster-btn-cancel" bindtap="closePosterModal">关闭</view>
+        <view class="poster-btn-save" bindtap="handleSavePoster">保存到相册发微信群</view>
       </view>
     </view>
   </view>
