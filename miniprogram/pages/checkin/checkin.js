@@ -127,6 +127,7 @@ Page({
     const canSettleMulti = uniqueUnsettled >= 2 && unsettled.every(s => s.status === 'reported');
     const myActiveFishing = Boolean(user.playerId && sessions.some(s => s.playerId === user.playerId && s.status === 'fishing'));
     const bets = this.decorateBets((checkinRes && checkinRes.bets) || [], user.playerId);
+    const stakePresets = (checkinRes && checkinRes.stakePresets) || this.data.stakePresets;
 
     this.setData({
       isAdmin: user.role === 'admin',
@@ -142,7 +143,8 @@ Page({
       selectedPkgIndex: pkgIdx,
       currentPond,
       currentPkg,
-      bets
+      bets,
+      stakePresets
     });
   },
 
@@ -356,6 +358,40 @@ Page({
 
   onStakeInput(e) {
     this.setData({ betStakeInput: e.detail.value });
+  },
+
+  async addStakePreset() {
+    const val = String(this.data.betStakeInput || '').trim();
+    if (!val) {
+      wx.showToast({ title: '请先在下方输入彩头名称', icon: 'none' });
+      return;
+    }
+    if (this.data.stakePresets.includes(val)) {
+      wx.showToast({ title: '该常用彩头已存在', icon: 'none' });
+      return;
+    }
+    const next = [...this.data.stakePresets, val];
+    const res = await callCloud('checkinService', { action: 'saveStakePresets', presets: next }, { loadingText: '保存常用彩头...' });
+    if (res && res.ok) {
+      this.setData({ stakePresets: res.stakePresets });
+      wx.showToast({ title: '已存为全员常用彩头', icon: 'success' });
+    }
+  },
+
+  async removeStakePreset(e) {
+    const target = e.currentTarget.dataset.stake;
+    if (this.data.stakePresets.length <= 1) {
+      wx.showToast({ title: '至少保留 1 个常用彩头', icon: 'none' });
+      return;
+    }
+    const next = this.data.stakePresets.filter(s => s !== target);
+    const res = await callCloud('checkinService', { action: 'saveStakePresets', presets: next }, { silent: true });
+    if (res && res.ok) {
+      this.setData({ stakePresets: res.stakePresets });
+      if (this.data.betStakeInput === target) {
+        this.setData({ betStakeInput: res.stakePresets[0] || '' });
+      }
+    }
   },
 
   async submitCreateBet() {

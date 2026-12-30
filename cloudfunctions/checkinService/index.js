@@ -109,13 +109,28 @@ exports.main = async (event) => {
     return addRes._id;
   }
 
+  const DEFAULT_STAKE_PRESETS = ['一瓶冰可乐', '一杯瑞幸咖啡', '一顿夜宵烧烤', '一包鲤鱼饵'];
+
+  async function getStakePresets() {
+    try {
+      const res = await col.doc('stake_presets').get();
+      if (res && res.data && Array.isArray(res.data.presets) && res.data.presets.length > 0) {
+        return res.data.presets;
+      }
+    } catch (_) {
+      // 尚未自定义，使用默认列表
+    }
+    return DEFAULT_STAKE_PRESETS;
+  }
+
   if (action === 'listToday') {
-    const [todayRes, pendingBetsRes] = await Promise.all([
+    const [todayRes, pendingBetsRes, stakePresets] = await Promise.all([
       col.where({ date: today }).orderBy('createdAt', 'desc').get(),
-      col.where({ docType: 'bet', status: 'pending_pay' }).orderBy('createdAt', 'desc').limit(30).get()
+      col.where({ docType: 'bet', status: 'pending_pay' }).orderBy('createdAt', 'desc').limit(30).get(),
+      getStakePresets()
     ]);
 
-    const sessions = todayRes.data.filter(d => d.docType !== 'bet' && d.docType !== 'room');
+    const sessions = todayRes.data.filter(d => d.docType !== 'bet' && d.docType !== 'room' && d._id !== 'stake_presets');
     const todayBets = todayRes.data.filter(d => d.docType === 'bet');
 
     // 合并今日彩头局 + 历史尚未兑现的彩头账单（去重）
@@ -125,7 +140,21 @@ exports.main = async (event) => {
     });
     const bets = Object.values(betMap).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
-    return { ok: true, date: today, sessions, bets };
+    return { ok: true, date: today, sessions, bets, stakePresets };
+  }
+
+  if (action === 'saveStakePresets') {
+    const list = (Array.isArray(event.presets) ? event.presets : [])
+      .map(s => String(s || '').trim())
+      .filter(Boolean);
+    const unique = [...new Set(list)].slice(0, 12);
+    if (unique.length === 0) return { ok: false, message: '至少保留 1 个常用彩头' };
+    try {
+      await col.doc('stake_presets').update({ data: { presets: unique, updatedAt: Date.now() } });
+    } catch (_) {
+      await col.add({ data: { _id: 'stake_presets', docType: 'config', presets: unique, updatedAt: Date.now() } });
+    }
+    return { ok: true, stakePresets: unique };
   }
 
   // 以下写操作需已绑定本人选手身份（防作弊）

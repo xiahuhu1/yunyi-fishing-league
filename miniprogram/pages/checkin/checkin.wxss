@@ -117,6 +117,13 @@
   text-align: center;
 }
 
+.chip-del {
+  margin-left: 10rpx;
+  font-size: 24rpx;
+  opacity: 0.7;
+  padding: 0 4rpx;
+}
+
 .session-item {
   background: #f8fafc;
   border: 1rpx solid #e2e8f0;
