@@ -56,6 +56,38 @@ exports.main = async (event) => {
     return { ok: true, user: { ...me, role: 'admin' } };
   }
 
+  if (action === 'listBoundUsers') {
+    if (me.role !== 'admin') return { ok: false, message: '仅管理员可查看绑定列表' };
+    const allUsers = await usersCol.limit(100).get();
+    return {
+      ok: true,
+      users: allUsers.data.map(u => ({
+        openid: u.openid,
+        playerId: u.playerId || '',
+        role: u.role || 'player'
+      }))
+    };
+  }
+
+  if (action === 'togglePlayerAdmin') {
+    if (me.role !== 'admin') return { ok: false, message: '仅管理员可设置副管理员' };
+    const { makeAdmin } = event;
+    if (!playerId) return { ok: false, message: '缺少选手 ID' };
+    const targetRes = await usersCol.where({ playerId }).get();
+    if (targetRes.data.length === 0) {
+      return { ok: false, message: '该选手尚未绑定微信号，请先让对方打开小程序点击「绑定为我本人」' };
+    }
+    const target = targetRes.data[0];
+    if (target.openid === OPENID && !makeAdmin) {
+      return { ok: false, message: '不能取消您自己的管理员权限' };
+    }
+    const nextRole = makeAdmin ? 'admin' : 'player';
+    await usersCol.doc(target._id).update({
+      data: { role: nextRole, updatedAt: Date.now() }
+    });
+    return { ok: true, role: nextRole };
+  }
+
   if (action === 'setRole') {
     if (me.role !== 'admin') return { ok: false, message: '仅管理员可调整角色' };
     if (!targetOpenid || !['admin', 'player'].includes(role)) {

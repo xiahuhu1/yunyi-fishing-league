@@ -116,9 +116,10 @@
           <view class="row-center" style="gap: 18rpx;">
             <view class="avatar-circle" style="background: {{item.avatarColor}};">{{item.avatarText}}</view>
             <view>
-              <view class="row-center" style="gap: 10rpx;">
+              <view class="row-center" style="gap: 10rpx; flex-wrap: wrap;">
                 <text class="section-title">{{item.name}}</text>
                 <text class="badge-blue">{{item.tierInfo.shortName}}</text>
+                <text wx:if="{{item.isPlayerAdmin}}" class="badge-green">管理员</text>
               </view>
               <view class="sub-text" style="margin-top: 6rpx;">宣言：{{item.motto || '暂无垂钓宣言'}}</view>
               <view class="sub-text">装备：{{item.gear || '暂无常用装备'}}</view>
@@ -153,14 +154,17 @@
             净盈亏 {{item.profitText}}
           </text>
         </view>
-        <view class="row-between" style="margin-top: 16rpx; gap: 12rpx;">
+        <view class="row-between" style="margin-top: 16rpx; gap: 10rpx; flex-wrap: wrap;">
           <view wx:if="{{myPlayerId !== item._id}}" class="btn-outline" style="flex:1;" data-id="{{item._id}}" bindtap="bindSelfPlayer">
             绑定为我本人
           </view>
           <view wx:else class="badge-green" style="padding: 10rpx 20rpx;">当前微信号已绑定</view>
+          <view wx:if="{{isAdmin && !item.isSelf}}" class="btn-outline" data-id="{{item._id}}" bindtap="handleTogglePlayerAdmin">
+            {{item.isPlayerAdmin ? '取消管理员' : '设为管理员'}}
+          </view>
           <view wx:if="{{isAdmin}}" class="btn-outline row-center" data-id="{{item._id}}" bindtap="openPlayerModal">
             <view class="ui-icon ui-icon-sm i-edit"></view>
-            <text>编辑档案</text>
+            <text>编辑</text>
           </view>
         </view>
       </view>

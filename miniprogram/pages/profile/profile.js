@@ -53,12 +53,19 @@ Page({
   async loadData() {
     await app.refreshAuth();
     const user = app.globalData.user || {};
-    const [pondRes, playerRes, seasonRes, matchRes] = await Promise.all([
+    const isAdmin = user.role === 'admin';
+    const [pondRes, playerRes, seasonRes, matchRes, boundRes] = await Promise.all([
       callCloud('pondService', { action: 'list' }, { silent: true }).catch(() => null),
       callCloud('playerService', { action: 'list' }, { silent: true }).catch(() => null),
       callCloud('seasonService', { action: 'current' }, { silent: true }).catch(() => null),
-      callCloud('matchService', { action: 'list' }, { silent: true }).catch(() => null)
+      callCloud('matchService', { action: 'list' }, { silent: true }).catch(() => null),
+      isAdmin ? callCloud('authService', { action: 'listBoundUsers' }, { silent: true }).catch(() => null) : Promise.resolve(null)
     ]);
+
+    const boundMap = {};
+    ((boundRes && boundRes.users) || []).forEach(u => {
+      if (u.playerId) boundMap[u.playerId] = u;
+    });
 
     const standingMap = {};
     ((seasonRes && seasonRes.season && seasonRes.season.standings) || []).forEach(s => {
@@ -68,12 +75,16 @@ Page({
     const players = ((playerRes && playerRes.players) || []).map(p => {
       const st = standingMap[p._id] || {};
       const career = p.careerStats || {};
+      const boundUser = boundMap[p._id] || null;
       const totalFee = career.totalFee !== undefined ? career.totalFee : (st.totalFee || 0);
       const totalReturnAmount = career.totalReturnAmount !== undefined ? career.totalReturnAmount : (st.totalReturnAmount || 0);
       const totalProfit = career.totalProfit !== undefined ? career.totalProfit : (st.totalProfit || 0);
       return {
         ...p,
         tierInfo: getTierInfo(p.currentTier || 0),
+        isBound: Boolean(boundUser),
+        isPlayerAdmin: Boolean(boundUser && boundUser.role === 'admin'),
+        isSelf: p._id === user.playerId,
         seasonPoints: st.seasonPoints || 0,
         totalWeight: career.totalWeight !== undefined ? career.totalWeight : (st.totalWeight || 0),
         totalFishCount: career.totalFishCount !== undefined ? career.totalFishCount : (st.totalFishCount || 0),
@@ -145,6 +156,39 @@ Page({
       wx.showToast({ title: '已绑定本人选手身份', icon: 'success' });
       this.loadData();
     }
+  },
+
+  handleTogglePlayerAdmin(e) {
+    const playerId = e.currentTarget.dataset.id;
+    const player = this.data.players.find(p => p._id === playerId);
+    if (!player) return;
+    if (!player.isBound) {
+      wx.showModal({
+        title: '尚未绑定微信号',
+        content: `请先让「${player.name}」用自己的微信打开小程序，在「档案 → 选手档案」点「绑定为我本人」后，即可一键设为管理员。`,
+        showCancel: false
+      });
+      return;
+    }
+    const makeAdmin = !player.isPlayerAdmin;
+    wx.showModal({
+      title: makeAdmin ? `将「${player.name}」设为副管理员？` : `取消「${player.name}」的管理员权限？`,
+      content: makeAdmin
+        ? '设为管理员后，对方可登记/删改比赛、管理黑坑钓场与选手档案。'
+        : '取消后，对方将恢复为普通选手权限。',
+      success: async res => {
+        if (!res.confirm) return;
+        const r = await callCloud(
+          'authService',
+          { action: 'togglePlayerAdmin', playerId, makeAdmin },
+          { loadingText: '更新权限中...' }
+        );
+        if (r && r.ok) {
+          wx.showToast({ title: makeAdmin ? '已设为副管理员' : '已取消管理员', icon: 'success' });
+          this.loadData();
+        }
+      }
+    });
   },
 
   handleClaimAdmin() {
