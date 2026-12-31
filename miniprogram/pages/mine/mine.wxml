@@ -1,0 +1,279 @@
+<view class="page-wrap">
+  <!-- 未绑定选手身份引导 -->
+  <view wx:if="{{!myPlayer}}" class="card card-blue">
+    <view class="card-body" style="text-align: center; padding: 40rpx 28rpx;">
+      <view class="section-title" style="margin-bottom: 12rpx;">尚未绑定您的选手身份</view>
+      <view class="sub-text" style="margin-bottom: 24rpx;">
+        绑定后即可专属查看您的个人赛季排名、生涯渔获、盈亏账本、常去钓场与历史战绩
+      </view>
+      <view wx:if="{{players.length > 0}}" class="bind-chip-wrap">
+        <view
+          wx:for="{{players}}"
+          wx:key="_id"
+          class="bind-chip"
+          data-id="{{item._id}}"
+          bindtap="bindSelfPlayer"
+        >
+          <view class="avatar-circle" style="width: 48rpx; height: 48rpx; font-size: 22rpx; background: {{item.avatarColor}};">{{item.avatarText}}</view>
+          <text class="bind-chip-name">{{item.name}}</text>
+        </view>
+      </view>
+      <view wx:else class="sub-text">请先在「积分榜」初始化赛季数据</view>
+    </view>
+  </view>
+
+  <!-- 已绑定：个人中心主视图 -->
+  <block wx:else>
+    <!-- 1. 顶部个人名片 Hero 卡 -->
+    <view class="mine-hero">
+      <view class="row-between" style="align-items: flex-start;">
+        <view class="row-center" style="gap: 20rpx; flex: 1; padding-right: 12rpx;" bindtap="openEditModal">
+          <image wx:if="{{myPlayer.avatarUrl}}" class="mine-avatar-img" src="{{myPlayer.avatarUrl}}" mode="aspectFill" />
+          <view wx:else class="mine-avatar" style="background: {{myPlayer.avatarColor}};">{{myPlayer.avatarText}}</view>
+          <view style="flex: 1;">
+            <view class="row-center" style="gap: 10rpx; flex-wrap: wrap;">
+              <text class="mine-name">{{myPlayer.name}}</text>
+              <text class="mine-tier-pill">{{myStats.tierFullName}}</text>
+              <text wx:if="{{isAdmin}}" class="mine-role-pill">管理员</text>
+            </view>
+            <view class="mine-motto">{{myPlayer.motto || '水畔见真章，竿竿爆护！'}}</view>
+            <view wx:if="{{myPlayer.gear}}" class="mine-gear">装备：{{myPlayer.gear}}</view>
+          </view>
+        </view>
+        <view class="mine-edit-btn" bindtap="openEditModal">换头像/资料</view>
+      </view>
+
+      <!-- 本赛季核心概览条 -->
+      <view class="mine-hero-stats">
+        <view class="mh-item">
+          <view class="mh-val">{{myStats.rankNum > 0 ? ('#' + myStats.rankNum) : '--'}}</view>
+          <view class="mh-lbl">本季排名</view>
+        </view>
+        <view class="mh-item">
+          <view class="mh-val">{{myStats.seasonPoints}}</view>
+          <view class="mh-lbl">赛季积分</view>
+        </view>
+        <view class="mh-item">
+          <view class="mh-val">{{myStats.shangAnRateText}}</view>
+          <view class="mh-lbl">上岸率</view>
+        </view>
+        <view class="mh-item">
+          <view class="mh-val">{{myStats.matchCount}}</view>
+          <view class="mh-lbl">生涯出勤</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 2. 段位晋级进度 & 个人荣誉勋章 -->
+    <view class="card card-blue">
+      <view class="card-body">
+        <view class="row-between" style="margin-bottom: 10rpx;">
+          <text class="section-title">{{seasonName}} · 晋级进度</text>
+          <text class="sub-text">{{myStats.progress}} / {{pointsPerTier}} 分</text>
+        </view>
+        <view class="progress-track">
+          <view class="progress-bar" style="width: {{myStats.progressPercent < 4 ? 4 : myStats.progressPercent}}%;"></view>
+        </view>
+        <view class="row-between sub-text" style="margin-top: 10rpx;">
+          <text>当前：{{myStats.tierShort}}</text>
+          <text>{{myStats.remainPoints > 0 ? ('还差 ' + myStats.remainPoints + ' 分晋升「' + myStats.nextTier + '」') : '已达最高荣誉·特级大师'}}</text>
+        </view>
+
+        <view wx:if="{{myBadges.length > 0}}" class="badge-wall">
+          <text class="sub-text" style="margin-right: 8rpx;">当前荣誉：</text>
+          <text wx:for="{{myBadges}}" wx:key="*this" class="badge-gold">{{item}}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 3. 我的生涯数据统计（8 项核心指标） -->
+    <view class="card">
+      <view class="card-header">
+        <text class="section-title">我的生涯垂钓数据</text>
+        <text class="sub-text">跨赛季永久累计</text>
+      </view>
+      <view class="card-body">
+        <view class="mine-grid">
+          <view class="mg-cell">
+            <view class="mg-val">{{myStats.totalWeight}}斤</view>
+            <view class="mg-lbl">累计总重量</view>
+          </view>
+          <view class="mg-cell">
+            <view class="mg-val">{{myStats.totalFishCount}}尾</view>
+            <view class="mg-lbl">累计总尾数</view>
+          </view>
+          <view class="mg-cell">
+            <view class="mg-val">{{myStats.maxWeight}}斤</view>
+            <view class="mg-lbl">单场最高鱼获</view>
+          </view>
+          <view class="mg-cell">
+            <view class="mg-val">{{myStats.avgWeight}}斤</view>
+            <view class="mg-lbl">场均鱼获</view>
+          </view>
+          <view class="mg-cell">
+            <view class="mg-val" style="color: #059669;">{{myStats.shangAnCount}}次</view>
+            <view class="mg-lbl">累计上岸</view>
+          </view>
+          <view class="mg-cell">
+            <view class="mg-val" style="color: #e11d48;">{{myStats.zhanMaCount}}次</view>
+            <view class="mg-lbl">以下克上斩马</view>
+          </view>
+          <view class="mg-cell">
+            <view class="mg-val" style="color: #d97706;">{{myStats.firstPlaceCount}}次</view>
+            <view class="mg-lbl">本季夺冠</view>
+          </view>
+          <view class="mg-cell">
+            <view class="mg-val" style="color: #64748b;">{{myStats.skunkCount}}次</view>
+            <view class="mg-lbl">空军次数</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 4. 我的黑坑收支盈亏账本 -->
+    <view class="card">
+      <view class="card-header">
+        <text class="section-title">我的黑坑收支账本</text>
+        <text class="ledger-big" style="color: {{myStats.totalProfit >= 0 ? '#059669' : '#e11d48'}};">
+          {{myStats.profitText}}
+        </text>
+      </view>
+      <view class="card-body">
+        <view class="ledger-row">
+          <view class="ledger-box">
+            <view class="mg-lbl">累计鱼票钓费</view>
+            <view class="ledger-num">¥{{myStats.totalFee}}</view>
+          </view>
+          <view class="ledger-box">
+            <view class="mg-lbl">累计回鱼收入</view>
+            <view class="ledger-num" style="color: #059669;">¥{{myStats.totalReturnAmount}}</view>
+          </view>
+          <view class="ledger-box">
+            <view class="mg-lbl">场均盈亏</view>
+            <view class="ledger-num" style="color: {{myStats.avgProfit >= 0 ? '#059669' : '#e11d48'}};">
+              {{myStats.avgProfitText}}
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 5. 我的常去黑坑战绩统计 -->
+    <view wx:if="{{pondStats.length > 0}}" class="card">
+      <view class="card-header">
+        <text class="section-title">我的常去钓场战绩</text>
+        <text class="sub-text">按出勤次数排序</text>
+      </view>
+      <view class="card-body">
+        <view wx:for="{{pondStats}}" wx:key="pondName" class="pond-stat-row">
+          <view>
+            <view style="font-size: 26rpx; font-weight: 700; color: #0f172a;">{{item.pondName}}</view>
+            <view class="sub-text" style="margin-top: 4rpx;">
+              出勤 {{item.count}} 场 · 总重 {{item.totalWeight}} 斤 · 上岸 {{item.shangAnCount}} 次
+            </view>
+          </view>
+          <view style="text-align: right;">
+            <view style="font-size: 25rpx; font-weight: 800; color: {{item.totalProfit >= 0 ? '#059669' : '#e11d48'}};">
+              {{item.profitText}}
+            </view>
+            <view class="sub-text">场均 {{item.avgWeight}} 斤</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 6. 我的近期战绩 -->
+    <view class="card">
+      <view class="card-header">
+        <text class="section-title">我的近期战绩</text>
+        <text class="sub-text">最近 {{recentMatches.length}} 场</text>
+      </view>
+      <view class="card-body">
+        <view wx:if="{{recentMatches.length === 0}}" class="sub-text" style="text-align: center; padding: 28rpx 0;">
+          本赛季暂无您的个人比赛记录，快去水边开钓吧！
+        </view>
+        <view wx:for="{{recentMatches}}" wx:key="_id" class="recent-row">
+          <view style="flex: 1; padding-right: 12rpx;">
+            <view class="row-center" style="gap: 8rpx; flex-wrap: wrap;">
+              <text style="font-size: 25rpx; font-weight: 700; color: #0f172a;">{{item.pondName}}</text>
+              <text class="badge-blue">第{{item.myEntry.rank}}名</text>
+              <text wx:if="{{item.myEntry.shangAnPoints > 0}}" class="badge-green">上岸+{{item.myEntry.shangAnPoints}}</text>
+              <text wx:if="{{item.myEntry.zhanMaPoints > 0}}" class="badge-rose">斩马+{{item.myEntry.zhanMaPoints}}</text>
+            </view>
+            <view class="sub-text" style="margin-top: 6rpx;">
+              {{item.matchDate}} · {{item.myEntry.weight}}斤{{item.myEntry.fishCount ? ('/' + item.myEntry.fishCount + '尾') : ''}} · 盈亏 {{item.profitText}}
+            </view>
+          </view>
+          <view style="text-align: right; flex-shrink: 0;">
+            <view style="font-size: 28rpx; font-weight: 800; color: #2563eb;">+{{item.myEntry.totalPoints}}分</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 7. 账号与快捷设置 -->
+    <view class="card">
+      <view class="card-body">
+        <view class="row-between" style="gap: 12rpx;">
+          <picker mode="selector" range="{{playerNames}}" value="{{myPlayerIndex}}" bindchange="onSwitchBindPlayer" style="flex: 1;">
+            <view class="btn-outline" style="text-align: center;">切换绑定选手</view>
+          </picker>
+          <view wx:if="{{!isAdmin}}" class="btn-outline" style="flex: 1; text-align: center;" bindtap="handleClaimAdmin">
+            管理员验证
+          </view>
+          <view wx:else class="btn-primary" style="flex: 1; text-align: center;" bindtap="goRecord">
+            登记一场比赛
+          </view>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 弹窗：微信头像 & 昵称一键拉取与个人资料编辑 -->
+  <view wx:if="{{showEditModal}}" class="modal-mask" bindtap="closeEditModal">
+    <view class="modal-sheet" catchtap="true">
+      <view class="row-between" style="margin-bottom: 20rpx;">
+        <view class="section-title">编辑微信头像与个人资料</view>
+        <text class="sub-text" bindtap="closeEditModal">关闭</text>
+      </view>
+
+      <view class="avatar-picker-wrap">
+        <button class="avatar-picker-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+          <image wx:if="{{editAvatarPreview}}" class="picker-avatar-img" src="{{editAvatarPreview}}" mode="aspectFill" />
+          <view wx:else class="picker-avatar-fallback" style="background: {{myPlayer.avatarColor}};">{{myPlayer.avatarText}}</view>
+        </button>
+        <view class="sub-text" style="margin-top: 10rpx; color: #2563eb;">点击上方头像一键拉取微信头像</view>
+      </view>
+
+      <view class="sub-text" style="margin-bottom: 6rpx;">选手昵称（点击输入框可一键填入微信昵称）</view>
+      <input
+        class="m-input"
+        type="nickname"
+        placeholder="点击键盘上方可直接用微信昵称"
+        value="{{editName}}"
+        bindinput="onEditNameInput"
+        bindblur="onEditNameInput"
+      />
+
+      <view class="sub-text" style="margin-bottom: 6rpx;">垂钓宣言</view>
+      <input
+        class="m-input"
+        placeholder="如：稳中求胜，从不空军"
+        value="{{editMotto}}"
+        data-key="editMotto"
+        bindinput="onEditFieldInput"
+      />
+
+      <view class="sub-text" style="margin-bottom: 6rpx;">常用装备</view>
+      <input
+        class="m-input"
+        placeholder="如：4.5米综合竿 / 2.0+1.2"
+        value="{{editGear}}"
+        data-key="editGear"
+        bindinput="onEditFieldInput"
+      />
+
+      <view class="btn-primary" style="margin-top: 12rpx;" bindtap="saveSelfProfile">保存个人资料</view>
+    </view>
+  </view>
+</view>

@@ -1,7 +1,7 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
-const { replaySeason, computeCareerStats } = require('./scoringEngine');
+const { replaySeason, computeCareerStats, normalizeRule } = require('./scoringEngine');
 
 /**
  * 比赛记录管理 + 全赛季 Replay 重算引擎（增/删/改仅管理员可用）
@@ -31,16 +31,18 @@ exports.main = async (event) => {
     const playersRes = await db.collection('players').where({ isActive: true }).limit(100).get();
     const matchesRes = await db.collection('matches').where({ seasonId: validSeasonId }).limit(1000).get();
 
+    const activeRule = normalizeRule(season.scoringRule);
     const { standings, computedMatches } = replaySeason({
       players: playersRes.data,
       startTiers: season.startTiers || {},
-      matches: matchesRes.data
+      matches: matchesRes.data,
+      rule: activeRule
     });
 
     // 同步更新每场比赛的权威算分快照
     for (const m of computedMatches) {
       await db.collection('matches').doc(m._id).update({
-        data: { entries: m.entries, updatedAt: Date.now() }
+        data: { entries: m.entries, ruleId: activeRule.id, ruleName: activeRule.name, updatedAt: Date.now() }
       });
     }
 
@@ -56,16 +58,15 @@ exports.main = async (event) => {
       allMatches: allMatchesRes.data
     });
 
-    // 同步更新每位选手的最新永久段位（绝不降级）与生涯总数据
+    // 同步更新每位选手的最新段位（不低于本赛季初始段位）与生涯总数据
+    const startTiers = season.startTiers || {};
     for (const s of standings) {
-      const p = playersRes.data.find(x => x._id === s.playerId);
+      const baseTier = startTiers[s.playerId] !== undefined ? Number(startTiers[s.playerId]) : 0;
       const patch = {
+        currentTier: Math.max(baseTier, Number(s.currentTier) || 0),
         careerStats: careerMap[s.playerId],
         updatedAt: Date.now()
       };
-      if (p && s.currentTier > (p.currentTier || 0)) {
-        patch.currentTier = s.currentTier;
-      }
       await db.collection('players').doc(s.playerId).update({ data: patch });
     }
 

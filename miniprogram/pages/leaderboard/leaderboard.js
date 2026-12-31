@@ -1,6 +1,6 @@
 const app = getApp();
 const { callCloud } = require('../../utils/cloud');
-const { getTierInfo, computeFunBadges, buildLeaderboardReport } = require('../../utils/scoringEngine');
+const { getTierInfo, normalizeRule, computeFunBadges, buildLeaderboardReport } = require('../../utils/scoringEngine');
 const { drawLeaderboardPoster, savePosterToAlbum } = require('../../utils/poster');
 
 Page({
@@ -8,6 +8,7 @@ Page({
     needInit: false,
     isAdmin: false,
     seasonName: '2027 赛季',
+    pointsPerTier: 100,
     matchCount: 0,
     totalWeight: '0.0',
     totalFishCount: 0,
@@ -18,7 +19,10 @@ Page({
     activeFishingCount: 0,
     activeFishingNames: '',
     showPosterModal: false,
-    posterImagePath: ''
+    posterImagePath: '',
+    showBindModal: false,
+    bindDismissed: false,
+    bindPlayers: []
   },
 
   setTabBarHidden(hidden) {
@@ -72,16 +76,26 @@ Page({
     players.forEach(p => { playerMap[p._id] = p; });
 
     const season = seasonRes.season;
-    const rawStandings = (season.standings || []).map((item, idx) => {
+    const activeRule = normalizeRule(season.scoringRule);
+    const pointsPerTier = activeRule.pointsPerTier;
+    const sortedStandings = [...(season.standings || [])].sort(
+      (a, b) =>
+        (Number(b.seasonPoints) || 0) - (Number(a.seasonPoints) || 0) ||
+        (Number(b.currentTier) || 0) - (Number(a.currentTier) || 0) ||
+        (Number(b.totalWeight) || 0) - (Number(a.totalWeight) || 0)
+    );
+    const rawStandings = sortedStandings.map((item, idx) => {
       const pDoc = playerMap[item.playerId] || {};
       const career = pDoc.careerStats || {};
       const tier = getTierInfo(item.currentTier);
       const nextTier = item.currentTier < 4 ? getTierInfo(item.currentTier + 1).shortName : '已满级';
-      const progress = item.currentTier >= 4 ? 100 : item.seasonPoints % 100;
+      const progress = item.currentTier >= 4 ? pointsPerTier : Number((item.seasonPoints % pointsPerTier).toFixed(2));
+      const progressPercent = item.currentTier >= 4 ? 100 : Math.min(100, Math.round((progress / pointsPerTier) * 100));
       const rankNum = idx + 1;
       const totalProfit = career.totalProfit !== undefined ? career.totalProfit : (item.totalProfit || 0);
       return {
         ...item,
+        avatarUrl: pDoc.avatarUrl || item.avatarUrl || '',
         totalWeight: career.totalWeight !== undefined ? career.totalWeight : (item.totalWeight || 0),
         totalFishCount: career.totalFishCount !== undefined ? career.totalFishCount : (item.totalFishCount || 0),
         matchCount: career.matchCount !== undefined ? career.matchCount : (item.matchCount || 0),
@@ -93,7 +107,8 @@ Page({
         tierShort: tier.shortName,
         nextTier,
         progress,
-        remainPoints: item.currentTier < 4 ? 100 - progress : 0
+        progressPercent,
+        remainPoints: item.currentTier < 4 ? Number((pointsPerTier - progress).toFixed(2)) : 0
       };
     });
 
@@ -108,10 +123,16 @@ Page({
     const totalShangAn = standings.reduce((s, p) => s + (Number(p.shangAnCount) || 0), 0);
     const totalZhanMa = standings.reduce((s, p) => s + (Number(p.zhanMaCount) || 0), 0);
 
+    const needBindPrompt = Boolean(user && !user.playerId && players.length > 0 && !this.data.bindDismissed);
+    if (needBindPrompt) {
+      this.setTabBarHidden(true);
+    }
+
     this.setData({
       needInit: false,
       isAdmin,
       seasonName: season.name,
+      pointsPerTier,
       matchCount: seasonRes.matchCount || 0,
       totalWeight,
       totalFishCount,
@@ -120,8 +141,26 @@ Page({
       standings,
       awards,
       activeFishingCount: fishing.length,
-      activeFishingNames: fishing.map(s => s.playerName).join('、')
+      activeFishingNames: fishing.map(s => s.playerName).join('、'),
+      bindPlayers: players,
+      showBindModal: needBindPrompt
     });
+  },
+
+  async handleQuickBind(e) {
+    const playerId = e.currentTarget.dataset.id;
+    const res = await callCloud('authService', { action: 'bindPlayer', playerId }, { loadingText: '绑定身份中...' });
+    if (res && res.ok) {
+      this.setData({ showBindModal: false, bindDismissed: true });
+      this.setTabBarHidden(false);
+      wx.showToast({ title: '身份绑定成功！', icon: 'success' });
+      this.loadData();
+    }
+  },
+
+  dismissBindModal() {
+    this.setData({ showBindModal: false, bindDismissed: true });
+    this.setTabBarHidden(false);
   },
 
   async handleInitLeague() {

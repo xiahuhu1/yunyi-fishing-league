@@ -83,7 +83,8 @@
         <view class="row-between">
           <view class="row-center" style="gap: 18rpx;">
             <view class="rank-pill {{item.rankNum <= 3 ? ('rank-' + item.rankNum) : ''}}">{{item.rankNum}}</view>
-            <view class="avatar-circle" style="background: {{item.avatarColor}};">{{item.avatarText}}</view>
+            <image wx:if="{{item.avatarUrl}}" class="avatar-circle" src="{{item.avatarUrl}}" mode="aspectFill" />
+            <view wx:else class="avatar-circle" style="background: {{item.avatarColor}};">{{item.avatarText}}</view>
             <view>
               <view class="row-center" style="gap: 8rpx; flex-wrap: wrap;">
                 <text class="player-name">{{item.name}}</text>
@@ -123,11 +124,11 @@
 
         <view class="progress-wrap">
           <view class="row-between sub-text" style="margin-bottom: 8rpx;">
-            <text>晋级进度 ({{item.progress}}/100)</text>
+            <text>晋级进度 ({{item.progress}}/{{pointsPerTier}})</text>
             <text>{{item.remainPoints > 0 ? ('还差 ' + item.remainPoints + ' 分升「' + item.nextTier + '」') : '已达最高荣誉'}}</text>
           </view>
           <view class="progress-track">
-            <view class="progress-bar" style="width: {{item.progress < 4 ? 4 : item.progress}}%;"></view>
+            <view class="progress-bar" style="width: {{item.progressPercent < 4 ? 4 : item.progressPercent}}%;"></view>
           </view>
         </view>
       </view>
@@ -154,6 +155,30 @@
         <view class="poster-btn-cancel" bindtap="closePosterModal">关闭</view>
         <view class="poster-btn-save" bindtap="handleSavePoster">保存到相册发微信群</view>
       </view>
+    </view>
+  </view>
+
+  <!-- 首次进入未绑定身份：自动认领弹窗 -->
+  <view wx:if="{{showBindModal}}" class="bind-mask" bindtap="dismissBindModal">
+    <view class="bind-sheet" catchtap="true">
+      <view class="section-title" style="text-align: center;">欢迎来到黑坑上岸记</view>
+      <view class="sub-text" style="text-align: center; margin: 10rpx 0 24rpx;">
+        请选择您本人的选手身份（绑定一次，以后自动登录）
+      </view>
+      <view class="bind-chip-list">
+        <view
+          wx:for="{{bindPlayers}}"
+          wx:key="_id"
+          class="bind-chip-item"
+          data-id="{{item._id}}"
+          bindtap="handleQuickBind"
+        >
+          <image wx:if="{{item.avatarUrl}}" class="avatar-circle" style="width: 52rpx; height: 52rpx;" src="{{item.avatarUrl}}" mode="aspectFill" />
+          <view wx:else class="avatar-circle" style="width: 52rpx; height: 52rpx; font-size: 22rpx; background: {{item.avatarColor}};">{{item.avatarText}}</view>
+          <text class="bind-chip-name">{{item.name}}</text>
+        </view>
+      </view>
+      <view class="bind-skip-btn" bindtap="dismissBindModal">先逛逛，稍后在「我的」里绑定</view>
     </view>
   </view>
 </view>

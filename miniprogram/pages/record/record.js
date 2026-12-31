@@ -2,6 +2,8 @@ const app = getApp();
 const { callCloud, getTodayStr } = require('../../utils/cloud');
 const {
   getTierInfo,
+  DEFAULT_SCORING_RULE,
+  normalizeRule,
   calculateShangAnLine,
   evaluateShangAn,
   scoreMatch,
@@ -11,6 +13,7 @@ const {
 Page({
   data: {
     matchDate: '',
+    activeRule: DEFAULT_SCORING_RULE,
     ponds: [],
     selectedPondIndex: 0,
     selectedPkgIndex: 0,
@@ -45,11 +48,13 @@ Page({
       return;
     }
 
-    const [pondRes, playerRes] = await Promise.all([
+    const [pondRes, playerRes, seasonRes] = await Promise.all([
       callCloud('pondService', { action: 'list' }, { silent: true }),
-      callCloud('playerService', { action: 'list' }, { silent: true })
+      callCloud('playerService', { action: 'list' }, { silent: true }),
+      callCloud('seasonService', { action: 'current' }, { silent: true }).catch(() => null)
     ]);
 
+    const activeRule = normalizeRule(seasonRes && seasonRes.season && seasonRes.season.scoringRule);
     const ponds = (pondRes && pondRes.ponds) || [];
     const players = (playerRes && playerRes.players) || [];
     const pending = app.globalData.pendingImportData;
@@ -91,6 +96,7 @@ Page({
       name: p.name,
       avatarText: p.avatarText || p.name.slice(-1),
       avatarColor: p.avatarColor || '#2563eb',
+      avatarUrl: p.avatarUrl || '',
       currentTier: p.currentTier || 0,
       tierShort: getTierInfo(p.currentTier || 0).shortName,
       selected: selectedIds.includes(p._id),
@@ -100,6 +106,7 @@ Page({
     }));
 
     this.setData({
+      activeRule,
       ponds,
       players,
       selectedPondIndex: pondIdx,
@@ -197,7 +204,7 @@ Page({
   },
 
   recalcPreview() {
-    const { currentPkg, fee, entryRows } = this.data;
+    const { currentPkg, fee, entryRows, activeRule } = this.data;
     const numFee = parseFloat(fee) || 0;
     const line = calculateShangAnLine(numFee, currentPkg);
     const shangAnLineText = line === null ? '无法仅靠回鱼回本' : `≥ ${line} 斤`;
@@ -233,7 +240,7 @@ Page({
         isShangAn: r.computedShangAn
       }));
 
-    const previewScored = scoreMatch(activeEntries, stateMap).map(item => ({
+    const previewScored = scoreMatch(activeEntries, stateMap, activeRule).map(item => ({
       ...item,
       zhanMaTargetText: (item.zhanMaTargets || []).join('、')
     }));

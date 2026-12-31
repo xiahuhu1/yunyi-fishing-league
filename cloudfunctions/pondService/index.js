@@ -1,7 +1,8 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
-const { parseTiersText, parsePondImportLine } = require('./scoringEngine');
+const { parseTiersText, inferTierCalcMode, parsePondImportLine } = require('./scoringEngine');
+const { INITIAL_PONDS } = require('./defaults');
 
 /**
  * 黑坑钓场、多套餐与阶梯回鱼标准管理（支持文本批量导入，写操作仅管理员可用）
@@ -27,17 +28,45 @@ exports.main = async (event) => {
     const tiersText = String(pkg.tiersText || '').trim();
     const parsedTiers = parseTiersText(tiersText);
     const isTiered = pkg.returnMode === 'tiered' || parsedTiers.length > 0;
+    const rawRate = pkg.fixedRate !== undefined && pkg.fixedRate !== '' ? Number(pkg.fixedRate) : 5;
+    const safeFixedRate = Number.isFinite(rawRate) && rawRate >= 0 ? rawRate : 5;
+    const minGuaranteeWeight = Math.max(0, Number(pkg.minGuaranteeWeight) || 0);
     return {
       id: pkg.id || 'pkg_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
       name: String(pkg.name || '标准套餐').trim(),
       durationHours: Number(pkg.durationHours) || 4,
       fee: Number(pkg.fee) || 0,
       returnMode: isTiered ? 'tiered' : 'fixed',
-      tierCalcMode: pkg.tierCalcMode || 'bracket_cap',
-      fixedRate: isTiered ? 0 : (Number(pkg.fixedRate) || 5),
-      tiersText: isTiered ? tiersText : `固定回鱼 ${Number(pkg.fixedRate) || 5}元/斤`,
+      tierCalcMode: pkg.tierCalcMode || inferTierCalcMode(parsedTiers),
+      minGuaranteeWeight,
+      fixedRate: isTiered ? 0 : safeFixedRate,
+      tiersText: isTiered ? tiersText : (tiersText || `固定回鱼 ${safeFixedRate}元/斤`),
       tiers: isTiered ? parsedTiers : []
     };
+  }
+
+  if (action === 'syncDefaults') {
+    let updated = 0;
+    let added = 0;
+    for (const pond of INITIAL_PONDS) {
+      const { _id, ...rest } = pond;
+      const payload = { ...rest, updatedAt: Date.now() };
+      let exists = false;
+      try {
+        const docRes = await col.doc(_id).get();
+        if (docRes && docRes.data) exists = true;
+      } catch (_) {
+        exists = false;
+      }
+      if (exists) {
+        await col.doc(_id).update({ data: payload });
+        updated++;
+      } else {
+        await col.add({ data: { _id, ...payload, createdAt: Date.now() } });
+        added++;
+      }
+    }
+    return { ok: true, updated, added };
   }
 
   if (action === 'create') {
@@ -67,6 +96,7 @@ exports.main = async (event) => {
     if (data?.district !== undefined) patch.district = String(data.district).trim();
     if (data?.openHours !== undefined) patch.openHours = String(data.openHours).trim();
     if (data?.phone !== undefined) patch.phone = String(data.phone).trim();
+    if (data?.pondRules !== undefined) patch.pondRules = String(data.pondRules).trim();
     if (Array.isArray(data?.fishTypes)) patch.fishTypes = data.fishTypes;
     if (Array.isArray(data?.packages)) patch.packages = data.packages.map(normalizePackage);
 

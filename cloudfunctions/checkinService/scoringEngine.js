@@ -16,6 +16,83 @@ const POINTS_PER_TIER = 100;
 const SHANG_AN_BONUS = 2;
 const ZHAN_MA_BONUS = 2;
 
+const DEFAULT_SCORING_RULE = {
+  id: 'rule_2027_std',
+  name: '云医竞钓大师积分赛（2027修订版）',
+  soloPoints: 1,
+  rankBasePoints: 1,
+  rankStepPoints: 1,
+  shangAnBonus: SHANG_AN_BONUS,
+  zhanMaBonus: ZHAN_MA_BONUS,
+  zhanMaStackable: false,
+  pointsPerTier: POINTS_PER_TIER,
+  extraNote: ''
+};
+
+function toSafeNumber(val, fallback, min = 0) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < min) return fallback;
+  return n;
+}
+
+/**
+ * 规范化赛制规则参数，确保历史数据或部分字段缺失时自动补齐默认值
+ */
+function normalizeRule(rule) {
+  const src = rule && typeof rule === 'object' ? rule : {};
+  return {
+    id: String(src.id || DEFAULT_SCORING_RULE.id),
+    name: String(src.name || DEFAULT_SCORING_RULE.name).trim() || DEFAULT_SCORING_RULE.name,
+    soloPoints: toSafeNumber(src.soloPoints, DEFAULT_SCORING_RULE.soloPoints, 0),
+    rankBasePoints: toSafeNumber(src.rankBasePoints, DEFAULT_SCORING_RULE.rankBasePoints, 0),
+    rankStepPoints: toSafeNumber(src.rankStepPoints, DEFAULT_SCORING_RULE.rankStepPoints, 0),
+    shangAnBonus: toSafeNumber(src.shangAnBonus, DEFAULT_SCORING_RULE.shangAnBonus, 0),
+    zhanMaBonus: toSafeNumber(src.zhanMaBonus, DEFAULT_SCORING_RULE.zhanMaBonus, 0),
+    zhanMaStackable: Boolean(src.zhanMaStackable),
+    pointsPerTier: Math.max(1, Math.round(toSafeNumber(src.pointsPerTier, DEFAULT_SCORING_RULE.pointsPerTier, 1))),
+    extraNote: String(src.extraNote || '').trim()
+  };
+}
+
+/**
+ * 根据赛制规则参数动态生成可读的规则条款说明（前后端/展示统一）
+ */
+function buildRuleClauses(rule) {
+  const r = normalizeRule(rule);
+  const clauses = [
+    {
+      title: '重量为王',
+      text: '每场严格按单场渔获总重量排名，同重并列取同分。'
+    },
+    {
+      title: '动态名次分',
+      text: `多人赛最后一名拿 ${r.rankBasePoints} 分起，每升一名递增 ${r.rankStepPoints} 分；单人出勤不掐鱼记 ${r.soloPoints} 分。`
+    },
+    {
+      title: `黑坑上岸奖励（+${r.shangAnBonus}分）`,
+      text: r.shangAnBonus > 0
+        ? `按钓场固定/阶梯回鱼标准自动计算，回鱼 ≥ 钓费即上岸，单人/多人独立叠加 +${r.shangAnBonus} 分。`
+        : '当前赛制已关闭黑坑上岸加分。'
+    },
+    {
+      title: `以下克上斩马分（+${r.zhanMaBonus}分）`,
+      text: r.zhanMaBonus > 0
+        ? (r.zhanMaStackable
+          ? `低段位单场重量严格超过高段位，每击败 1 位高段位叠加 +${r.zhanMaBonus} 分，高段位不扣分。`
+          : `低段位单场重量严格超过任意高段位即加 ${r.zhanMaBonus} 分，单场封顶不叠加，高段位不扣分。`)
+        : '当前赛制已关闭以下克上斩马加分。'
+    },
+    {
+      title: '荣耀晋级体系',
+      text: `段位永久保留绝不降级；跨年全员积分归零，单赛季每满 ${r.pointsPerTier} 分自动晋升 1 级（无段位 ➔ 三级 ➔ 二级 ➔ 一级 ➔ 特级大师）。`
+    }
+  ];
+  if (r.extraNote) {
+    clauses.push({ title: '补充说明', text: r.extraNote });
+  }
+  return clauses;
+}
+
 function getTierInfo(level) {
   const safe = Math.max(0, Math.min(MAX_TIER_LEVEL, Number(level) || 0));
   return TIERS[safe];
@@ -79,7 +156,7 @@ function parsePondImportLine(line) {
         durationHours,
         fee,
         returnMode: 'tiered',
-        tierCalcMode: 'bracket_cap',
+        tierCalcMode: inferTierCalcMode(tiers),
         tiersText,
         tiers
       }
@@ -103,12 +180,36 @@ function parsePondImportLine(line) {
 }
 
 /**
- * 计算回鱼金额（支持固定单价 + 阶梯回鱼：达标全额封顶 / 分段累进）
+ * 自动判断阶梯回鱼计费方式：
+ * - 若有效档位单价递减（如 杭富钓场 2元->1元->0.5元，或 天天笑 上岸前2元->上岸后1元），应使用分段累进 (progressive)
+ * - 若有效档位单价递增（如 渔丰 1元->2元->3元），使用达标全额 (bracket_cap)
+ */
+function inferTierCalcMode(tiers) {
+  if (!Array.isArray(tiers) || tiers.length < 2) return 'bracket_cap';
+  const sorted = [...tiers].sort((a, b) => a.min - b.min);
+  const payable = sorted.filter(t => !(t.max === null && Number(t.rate) === 0));
+  for (let i = 1; i < payable.length; i++) {
+    if (Number(payable[i].rate) < Number(payable[i - 1].rate)) {
+      return 'progressive';
+    }
+  }
+  return 'bracket_cap';
+}
+
+/**
+ * 计算回鱼金额（支持固定单价 + 阶梯回鱼：达标全额封顶 / 分段累进 + 保底斤数）
  */
 function calculateReturnAmount(weight, pkg) {
-  const w = Math.max(0, Number(weight) || 0);
-  if (w <= 0 || !pkg) {
-    return { amount: 0, appliedRate: 0, capped: false, effectiveWeight: 0 };
+  const rawW = Math.max(0, Number(weight) || 0);
+  if (!pkg) {
+    return { amount: 0, appliedRate: 0, capped: false, effectiveWeight: 0, guaranteed: false };
+  }
+  const minGuarantee = Math.max(0, Number(pkg.minGuaranteeWeight) || 0);
+  const w = minGuarantee > 0 ? Math.max(rawW, minGuarantee) : rawW;
+  const guaranteed = minGuarantee > 0 && rawW < minGuarantee;
+
+  if (w <= 0) {
+    return { amount: 0, appliedRate: 0, capped: false, effectiveWeight: 0, guaranteed: false };
   }
 
   if (pkg.returnMode === 'fixed' || !pkg.tiers || pkg.tiers.length === 0) {
@@ -117,13 +218,15 @@ function calculateReturnAmount(weight, pkg) {
       amount: Number((w * rate).toFixed(2)),
       appliedRate: rate,
       capped: false,
-      effectiveWeight: w
+      effectiveWeight: w,
+      guaranteed
     };
   }
 
   const tiers = [...pkg.tiers].sort((a, b) => a.min - b.min);
+  const calcMode = pkg.tierCalcMode || inferTierCalcMode(tiers);
 
-  if (pkg.tierCalcMode === 'progressive') {
+  if (calcMode === 'progressive') {
     let remaining = w;
     let total = 0;
     let lastRate = 0;
@@ -141,7 +244,8 @@ function calculateReturnAmount(weight, pkg) {
       amount: Number(total.toFixed(2)),
       appliedRate: lastRate,
       capped: false,
-      effectiveWeight: w
+      effectiveWeight: w,
+      guaranteed
     };
   }
 
@@ -169,7 +273,8 @@ function calculateReturnAmount(weight, pkg) {
     amount: Number((effectiveWeight * rate).toFixed(2)),
     appliedRate: rate,
     capped,
-    effectiveWeight
+    effectiveWeight,
+    guaranteed
   };
 }
 
@@ -216,9 +321,11 @@ function evaluateShangAn({ weight, fee, pkg, manualShangAn = null }) {
  * 计算单场比赛全部选手得分
  * @param {Array} rawEntries - [{ playerId, weight, isShangAn, fee?, returnAmount?, profit? }]
  * @param {Object} playerStateMap - { [playerId]: { name, currentTier, ... } }
+ * @param {Object} rule - 生效的赛制规则参数（缺省使用 DEFAULT_SCORING_RULE）
  */
-function scoreMatch(rawEntries, playerStateMap) {
+function scoreMatch(rawEntries, playerStateMap, rule = DEFAULT_SCORING_RULE) {
   if (!Array.isArray(rawEntries) || rawEntries.length === 0) return [];
+  const r = normalizeRule(rule);
   const n = rawEntries.length;
 
   const prepared = rawEntries.map(entry => {
@@ -237,19 +344,22 @@ function scoreMatch(rawEntries, playerStateMap) {
   });
 
   const scored = prepared.map(self => {
-    // 1. 动态名次分（单人作钓记 1 分；多人按总重量降序，同重并列同分）
+    // 1. 动态名次分（单人作钓记 soloPoints；多人按总重量降序，同重并列同分）
     const heavierCount = prepared.filter(o => o.weight > self.weight).length;
     const rank = n === 1 ? 1 : heavierCount + 1;
-    const rankPoints = n === 1 ? 1 : n - rank + 1;
+    const rankPoints = n === 1 ? r.soloPoints : r.rankBasePoints + (n - rank) * r.rankStepPoints;
 
-    // 2. 黑坑上岸奖励（+2 分，每人独立叠加）
-    const shangAnPoints = self.isShangAn ? SHANG_AN_BONUS : 0;
+    // 2. 黑坑上岸奖励（每人独立叠加）
+    const shangAnPoints = self.isShangAn ? r.shangAnBonus : 0;
 
-    // 3. 以下克上斩马分（+2 分，单场封顶；严格重于任意更高段位选手）
+    // 3. 以下克上斩马分（严格重于任意更高段位选手；支持单场封顶或按击败人数叠加）
     const beatenHigher = prepared.filter(o => o.preTier > self.preTier && self.weight > o.weight);
-    const zhanMaPoints = beatenHigher.length > 0 ? ZHAN_MA_BONUS : 0;
+    const zhanMaPoints =
+      beatenHigher.length > 0 && r.zhanMaBonus > 0
+        ? (r.zhanMaStackable ? beatenHigher.length * r.zhanMaBonus : r.zhanMaBonus)
+        : 0;
 
-    const totalPoints = rankPoints + shangAnPoints + zhanMaPoints;
+    const totalPoints = Number((rankPoints + shangAnPoints + zhanMaPoints).toFixed(2));
 
     return {
       ...self,
@@ -267,9 +377,10 @@ function scoreMatch(rawEntries, playerStateMap) {
 
 /**
  * 全赛季 Replay 重算引擎
- * 按比赛时间正序重演本赛季全部场次，保证修改/删除/补录历史场次时斩马分与段位晋升零误差
+ * 按比赛时间正序重演本赛季全部场次，保证修改/删除/补录历史场次或变更赛制规则时斩马分与段位晋升零误差
  */
-function replaySeason({ players, startTiers = {}, matches = [] }) {
+function replaySeason({ players, startTiers = {}, matches = [], rule = DEFAULT_SCORING_RULE }) {
+  const r = normalizeRule(rule);
   const stats = {};
   for (const p of players) {
     const startTier = startTiers[p._id] !== undefined ? Number(startTiers[p._id]) : (Number(p.currentTier) || 0);
@@ -278,6 +389,7 @@ function replaySeason({ players, startTiers = {}, matches = [] }) {
       name: p.name,
       avatarText: p.avatarText || p.name.slice(-1),
       avatarColor: p.avatarColor || '#2563eb',
+      avatarUrl: p.avatarUrl || '',
       startTier,
       currentTier: startTier,
       seasonPoints: 0,
@@ -303,11 +415,11 @@ function replaySeason({ players, startTiers = {}, matches = [] }) {
 
   const computedMatches = orderedMatches.map(match => {
     const validEntries = (match.entries || []).filter(e => stats[e.playerId]);
-    const scoredEntries = scoreMatch(validEntries, stats);
+    const scoredEntries = scoreMatch(validEntries, stats, r);
 
     for (const entry of scoredEntries) {
       const st = stats[entry.playerId];
-      st.seasonPoints += entry.totalPoints;
+      st.seasonPoints = Number((st.seasonPoints + entry.totalPoints).toFixed(2));
       st.matchCount += 1;
       st.totalWeight = Number((st.totalWeight + entry.weight).toFixed(2));
       st.totalFishCount += Math.max(0, parseInt(entry.fishCount, 10) || 0);
@@ -320,8 +432,8 @@ function replaySeason({ players, startTiers = {}, matches = [] }) {
       if (entry.zhanMaPoints > 0) st.zhanMaCount += 1;
       if (entry.rank === 1 && scoredEntries.length > 1) st.firstPlaceCount += 1;
 
-      // 单赛季每累计满 100 分晋升 1 级，永久不降级，特级大师（4）封顶
-      const newTier = Math.min(MAX_TIER_LEVEL, st.startTier + Math.floor(st.seasonPoints / POINTS_PER_TIER));
+      // 单赛季每累计满 pointsPerTier 分晋升 1 级，永久不降级，特级大师（4）封顶
+      const newTier = Math.min(MAX_TIER_LEVEL, st.startTier + Math.floor(st.seasonPoints / r.pointsPerTier));
       entry.postTier = newTier;
       entry.promoted = newTier > entry.preTier;
       st.currentTier = newTier;
@@ -514,18 +626,25 @@ function computeFunBadges(standings = []) {
 }
 
 /**
- * 跨年开启新赛季：积分清零，永久保留上一赛季末已获得的段位
+ * 跨年开启新赛季：积分清零，永久保留上一赛季末已获得的段位，并继承当前赛制规则列表
  */
-function createNextSeasonConfig({ nextYear, prevStandings }) {
+function createNextSeasonConfig({ nextYear, prevStandings, scoringRule, ruleSets, activeRuleId }) {
   const startTiers = {};
   for (const s of prevStandings) {
     startTiers[s.playerId] = s.currentTier;
   }
+  const normalizedRule = normalizeRule(scoringRule);
+  const normalizedRuleSets = Array.isArray(ruleSets) && ruleSets.length > 0
+    ? ruleSets.map(normalizeRule)
+    : [normalizedRule];
   return {
     _id: `season_${nextYear}`,
     year: nextYear,
     name: `${nextYear} 赛季`,
     isCurrent: true,
+    activeRuleId: activeRuleId || normalizedRule.id,
+    scoringRule: normalizedRule,
+    ruleSets: normalizedRuleSets,
     startTiers,
     standings: prevStandings.map(s => ({
       ...s,
@@ -580,8 +699,8 @@ function buildMatchReport(match) {
 
   (match.entries || []).forEach(e => {
     const tags = [];
-    if (e.shangAnPoints > 0) tags.push('上岸+2');
-    if (e.zhanMaPoints > 0) tags.push(`⚔斩马(${(e.zhanMaTargets || []).join('、')})+2`);
+    if (e.shangAnPoints > 0) tags.push(`上岸+${e.shangAnPoints}`);
+    if (e.zhanMaPoints > 0) tags.push(`⚔斩马(${(e.zhanMaTargets || []).join('、')})+${e.zhanMaPoints}`);
     if (e.promoted) tags.push(`🎉晋升${getTierInfo(e.postTier).shortName}`);
     const tagStr = tags.length ? ` [${tags.join(' | ')}]` : '';
     const fishStr = e.fishCount > 0 ? `/${e.fishCount}尾` : '';
@@ -621,8 +740,12 @@ module.exports = {
   TIERS,
   MAX_TIER_LEVEL,
   POINTS_PER_TIER,
+  DEFAULT_SCORING_RULE,
+  normalizeRule,
+  buildRuleClauses,
   getTierInfo,
   parseTiersText,
+  inferTierCalcMode,
   parsePondImportLine,
   calculateReturnAmount,
   calculateShangAnLine,

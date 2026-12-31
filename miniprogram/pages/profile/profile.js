@@ -1,6 +1,12 @@
 const app = getApp();
 const { callCloud } = require('../../utils/cloud');
-const { getTierInfo, computeHeadToHead } = require('../../utils/scoringEngine');
+const {
+  getTierInfo,
+  computeHeadToHead,
+  DEFAULT_SCORING_RULE,
+  normalizeRule,
+  buildRuleClauses
+} = require('../../utils/scoringEngine');
 
 Page({
   data: {
@@ -34,7 +40,39 @@ Page({
     pkTiersText: '小于40斤/1元 | 40-100斤/2元 | 大于100斤/0元',
 
     showImportModal: false,
-    importText: '余杭金鲤垂钓中心 | 5小时 | 钓费150元 | 小于40斤/1元 | 40-100斤/3元 | 大于100斤/0元'
+    importText: '余杭金鲤垂钓中心 | 5小时 | 钓费150元 | 小于40斤/1元 | 40-100斤/3元 | 大于100斤/0元',
+
+    // 钓场公告与基础信息详情/编辑弹窗
+    showPondNoticeModal: false,
+    noticePondId: '',
+    noticePondName: '',
+    noticeDistrict: '',
+    noticeOpenHours: '',
+    noticePhone: '',
+    noticeContent: '',
+    epName: '',
+    epDistrict: '',
+    epOpenHours: '',
+    epPhone: '',
+    noticeDraft: '',
+    editingNotice: false,
+
+    // 赛制规则管理
+    activeRuleId: DEFAULT_SCORING_RULE.id,
+    ruleList: [],
+    showRuleModal: false,
+    editingRuleId: '',
+    editingRuleIsActive: false,
+    rmName: '',
+    rmSoloPoints: '1',
+    rmRankBasePoints: '1',
+    rmRankStepPoints: '1',
+    rmShangAnBonus: '2',
+    rmZhanMaBonus: '2',
+    rmZhanMaStackable: false,
+    rmPointsPerTier: '100',
+    rmExtraNote: '',
+    rmSetActive: true
   },
 
   setTabBarHidden(hidden) {
@@ -104,6 +142,20 @@ Page({
     const idxA = Math.min(this.data.h2hIndexA, Math.max(0, players.length - 1));
     const idxB = players.length > 1 ? (this.data.h2hIndexB === idxA ? (idxA === 0 ? 1 : 0) : Math.min(this.data.h2hIndexB, players.length - 1)) : 0;
 
+    const season = (seasonRes && seasonRes.season) || null;
+    const rawRules = (season && Array.isArray(season.ruleSets) && season.ruleSets.length > 0)
+      ? season.ruleSets
+      : [(season && season.scoringRule) || DEFAULT_SCORING_RULE];
+    const activeRuleId = (season && season.activeRuleId) || normalizeRule(rawRules[0]).id;
+    const ruleList = rawRules.map(r => {
+      const nr = normalizeRule(r);
+      return {
+        ...nr,
+        isActive: nr.id === activeRuleId,
+        clauses: buildRuleClauses(nr)
+      };
+    });
+
     this.setData({
       isAdmin: user.role === 'admin',
       myPlayerId: user.playerId || '',
@@ -113,7 +165,9 @@ Page({
       playerNames,
       allMatches,
       h2hIndexA: idxA,
-      h2hIndexB: idxB
+      h2hIndexB: idxB,
+      activeRuleId,
+      ruleList
     });
     this.recalcH2H();
   },
@@ -156,6 +210,30 @@ Page({
       wx.showToast({ title: '已绑定本人选手身份', icon: 'success' });
       this.loadData();
     }
+  },
+
+  handleUnbindPlayer(e) {
+    const playerId = e.currentTarget.dataset.id;
+    const player = this.data.players.find(p => p._id === playerId);
+    if (!player) return;
+    wx.showModal({
+      title: `解除「${player.name}」的微信绑定？`,
+      content: '解绑后，该选手名额将重新释放，本人打开小程序可重新认领绑定（历史比赛数据不受影响）。',
+      confirmColor: '#e11d48',
+      confirmText: '确认解绑',
+      success: async res => {
+        if (!res.confirm) return;
+        const r = await callCloud(
+          'authService',
+          { action: 'unbindPlayer', playerId },
+          { loadingText: '解除绑定中...' }
+        );
+        if (r && r.ok) {
+          wx.showToast({ title: `已解除「${player.name}」绑定`, icon: 'success' });
+          this.loadData();
+        }
+      }
+    });
   },
 
   handleTogglePlayerAdmin(e) {
@@ -313,12 +391,15 @@ Page({
       return;
     }
     const fixedMatch = String(pkTiersText || '').match(/(\d+(?:\.\d+)?)\s*元?\s*[/／]\s*斤/);
+    const pond = this.data.ponds.find(p => p._id === targetPondId);
+    const oldPkg = editingPkgId && pond ? (pond.packages || []).find(k => k.id === editingPkgId) : null;
     const packageData = {
       id: editingPkgId || undefined,
       name: pkName.trim(),
       durationHours: parseFloat(pkHours) || 4,
       fee: parseFloat(pkFee) || 0,
-      fixedRate: fixedMatch ? parseFloat(fixedMatch[1]) : 5,
+      fixedRate: fixedMatch ? parseFloat(fixedMatch[1]) : (oldPkg && oldPkg.fixedRate !== undefined ? oldPkg.fixedRate : 5),
+      minGuaranteeWeight: oldPkg ? (oldPkg.minGuaranteeWeight || 0) : 0,
       tiersText: pkTiersText.trim()
     };
     const res = await callCloud(
@@ -362,6 +443,35 @@ Page({
   openImportModal() {
     this.setTabBarHidden(true);
     this.setData({ showImportModal: true });
+  },
+
+  callPondPhone(e) {
+    const phone = e.currentTarget.dataset.phone;
+    if (!phone) return;
+    wx.makePhoneCall({ phoneNumber: String(phone) });
+  },
+
+  syncDefaultPonds() {
+    wx.showModal({
+      title: '同步最新内置钓场库？',
+      content: '将把渔丰垂钓园、杭州天天笑垂钓基地、杭富钓场等最新收费套餐、阶梯回鱼与钓场规则同步更新到云端（保留您手动新增的其他钓场）。',
+      success: async res => {
+        if (!res.confirm) return;
+        const r = await callCloud('pondService', { action: 'syncDefaults' }, { loadingText: '同步最新钓场库...', silent: true });
+        if (r && r.ok) {
+          wx.showToast({ title: `已更新 ${r.updated} 个，新增 ${r.added} 个钓场`, icon: 'none', duration: 2400 });
+          this.loadData();
+        } else if (r && String(r.message || '').includes('未知操作')) {
+          wx.showModal({
+            title: '请先重新上传云函数',
+            content: '云端 pondService 还是昨天部署的旧版本。请在微信开发者工具左侧右键 cloudfunctions → 确认「当前环境」，然后右键 pondService →「上传并部署：云端安装依赖」，部署完成后再点同步。',
+            showCancel: false
+          });
+        } else if (r && r.message) {
+          wx.showToast({ title: r.message, icon: 'none', duration: 2600 });
+        }
+      }
+    });
   },
 
   async runPondImport() {
@@ -418,23 +528,259 @@ Page({
 
   handleResetTestData() {
     wx.showModal({
-      title: '清空测试数据并重置？',
-      content: '将清空所有比赛记录与开钓签到记录，全员积分、总重、总尾数与出勤归零（保留钓场套餐、选手档案与微信绑定）。确认重置吗？',
+      title: '清空测试数据并恢复 2027 赛季？',
+      content: '将清空测试比赛与签到记录、清理误开的未来测试赛季并将当前赛季恢复为「2027 赛季」（保留钓场套餐、自定义赛制、选手头像与微信绑定）。确认重置吗？',
       confirmColor: '#e11d48',
       confirmText: '确认重置',
       success: async res => {
         if (!res.confirm) return;
-        const r = await callCloud('seasonService', { action: 'resetTestData' }, { loadingText: '正在清空重置...' });
+        const r = await callCloud('seasonService', { action: 'resetTestData' }, { loadingText: '正在恢复 2027 赛季...' });
         if (r && r.ok) {
-          wx.showToast({ title: '测试数据已全部重置归零', icon: 'success' });
+          wx.showToast({ title: '已恢复 2027 赛季并清空测试数据', icon: 'none', duration: 2400 });
           this.loadData();
         }
       }
     });
   },
 
+  // --- 赛制规则新增、修改、启用、删除 ---
+  openRuleModal(e) {
+    this.setTabBarHidden(true);
+    const id = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '';
+    if (id) {
+      const target = this.data.ruleList.find(r => r.id === id);
+      if (target) {
+        this.setData({
+          showRuleModal: true,
+          editingRuleId: target.id,
+          editingRuleIsActive: Boolean(target.isActive),
+          rmName: target.name,
+          rmSoloPoints: String(target.soloPoints),
+          rmRankBasePoints: String(target.rankBasePoints),
+          rmRankStepPoints: String(target.rankStepPoints),
+          rmShangAnBonus: String(target.shangAnBonus),
+          rmZhanMaBonus: String(target.zhanMaBonus),
+          rmZhanMaStackable: Boolean(target.zhanMaStackable),
+          rmPointsPerTier: String(target.pointsPerTier),
+          rmExtraNote: target.extraNote || '',
+          rmSetActive: Boolean(target.isActive)
+        });
+        return;
+      }
+    }
+    this.setData({
+      showRuleModal: true,
+      editingRuleId: '',
+      editingRuleIsActive: false,
+      rmName: '',
+      rmSoloPoints: '1',
+      rmRankBasePoints: '1',
+      rmRankStepPoints: '1',
+      rmShangAnBonus: '2',
+      rmZhanMaBonus: '2',
+      rmZhanMaStackable: false,
+      rmPointsPerTier: '100',
+      rmExtraNote: '',
+      rmSetActive: true
+    });
+  },
+
+  onRuleStackableChange(e) {
+    this.setData({ rmZhanMaStackable: Boolean(e.detail.value) });
+  },
+
+  onRuleSetActiveChange(e) {
+    this.setData({ rmSetActive: Boolean(e.detail.value) });
+  },
+
+  async saveRule() {
+    const {
+      editingRuleId,
+      editingRuleIsActive,
+      rmName,
+      rmSoloPoints,
+      rmRankBasePoints,
+      rmRankStepPoints,
+      rmShangAnBonus,
+      rmZhanMaBonus,
+      rmZhanMaStackable,
+      rmPointsPerTier,
+      rmExtraNote,
+      rmSetActive
+    } = this.data;
+
+    if (!String(rmName || '').trim()) {
+      wx.showToast({ title: '请输入赛制名称', icon: 'none' });
+      return;
+    }
+    const ptsPerTier = parseInt(rmPointsPerTier, 10);
+    if (!ptsPerTier || ptsPerTier < 1) {
+      wx.showToast({ title: '晋级所需积分需大于等于 1', icon: 'none' });
+      return;
+    }
+
+    const ruleData = {
+      id: editingRuleId || undefined,
+      name: rmName.trim(),
+      soloPoints: parseFloat(rmSoloPoints),
+      rankBasePoints: parseFloat(rmRankBasePoints),
+      rankStepPoints: parseFloat(rmRankStepPoints),
+      shangAnBonus: parseFloat(rmShangAnBonus),
+      zhanMaBonus: parseFloat(rmZhanMaBonus),
+      zhanMaStackable: Boolean(rmZhanMaStackable),
+      pointsPerTier: ptsPerTier,
+      extraNote: String(rmExtraNote || '').trim()
+    };
+
+    const willReplay = editingRuleIsActive || rmSetActive;
+    const res = await callCloud(
+      'seasonService',
+      {
+        action: 'saveRule',
+        ruleData,
+        setActive: editingRuleIsActive ? true : Boolean(rmSetActive)
+      },
+      { loadingText: willReplay ? '保存赛制并重算积分...' : '保存赛制中...' }
+    );
+    if (res && res.ok) {
+      this.setData({ showRuleModal: false, editingRuleId: '' });
+      this.setTabBarHidden(false);
+      wx.showToast({
+        title: res.replayed ? '赛制已生效并完成重算' : '赛制规则已保存',
+        icon: 'success'
+      });
+      this.loadData();
+    }
+  },
+
+  activateRule(e) {
+    const ruleId = e.currentTarget.dataset.id;
+    const target = this.data.ruleList.find(r => r.id === ruleId);
+    if (!target) return;
+    wx.showModal({
+      title: `启用「${target.name}」？`,
+      content: '切换后将立即按该赛制规则重新计算本赛季全部场次得分与段位进度。',
+      success: async res => {
+        if (!res.confirm) return;
+        const r = await callCloud(
+          'seasonService',
+          { action: 'activateRule', ruleId },
+          { loadingText: '切换赛制并重算中...' }
+        );
+        if (r && r.ok) {
+          wx.showToast({ title: '已切换赛制并重算积分', icon: 'success' });
+          this.loadData();
+        }
+      }
+    });
+  },
+
+  deleteRule(e) {
+    const ruleId = e.currentTarget.dataset.id;
+    const target = this.data.ruleList.find(r => r.id === ruleId);
+    if (!target) return;
+    wx.showModal({
+      title: `删除「${target.name}」？`,
+      content: '删除后不可恢复，不影响当前生效赛制与历史比赛记录。',
+      confirmColor: '#e11d48',
+      success: async res => {
+        if (!res.confirm) return;
+        const r = await callCloud(
+          'seasonService',
+          { action: 'deleteRule', ruleId },
+          { loadingText: '删除中...' }
+        );
+        if (r && r.ok) {
+          wx.showToast({ title: '已删除赛制', icon: 'success' });
+          this.loadData();
+        }
+      }
+    });
+  },
+
+  openPondNoticeModal(e) {
+    const pondId = e.currentTarget.dataset.pondid;
+    const pond = this.data.ponds.find(p => p._id === pondId);
+    if (!pond) return;
+    this.setTabBarHidden(true);
+    const content = pond.pondRules || '';
+    this.setData({
+      showPondNoticeModal: true,
+      noticePondId: pond._id,
+      noticePondName: pond.name || '',
+      noticeDistrict: pond.district || '',
+      noticeOpenHours: pond.openHours || '',
+      noticePhone: pond.phone || '',
+      noticeContent: content,
+      epName: pond.name || '',
+      epDistrict: pond.district || '',
+      epOpenHours: pond.openHours || '',
+      epPhone: pond.phone || '',
+      noticeDraft: content,
+      editingNotice: false
+    });
+  },
+
+  startEditPondNotice() {
+    this.setData({
+      editingNotice: true,
+      epName: this.data.noticePondName,
+      epDistrict: this.data.noticeDistrict,
+      epOpenHours: this.data.noticeOpenHours,
+      epPhone: this.data.noticePhone,
+      noticeDraft: this.data.noticeContent
+    });
+  },
+
+  cancelEditPondNotice() {
+    this.setData({
+      editingNotice: false,
+      noticeDraft: this.data.noticeContent
+    });
+  },
+
+  async savePondNotice() {
+    const { noticePondId, epName, epDistrict, epOpenHours, epPhone, noticeDraft } = this.data;
+    if (!noticePondId) return;
+    if (!String(epName || '').trim()) {
+      wx.showToast({ title: '钓场名称不能为空', icon: 'none' });
+      return;
+    }
+    const payload = {
+      name: String(epName).trim(),
+      district: String(epDistrict || '').trim(),
+      openHours: String(epOpenHours || '').trim(),
+      phone: String(epPhone || '').trim(),
+      pondRules: String(noticeDraft || '').trim()
+    };
+    const res = await callCloud(
+      'pondService',
+      { action: 'update', pondId: noticePondId, data: payload },
+      { loadingText: '保存钓场信息...' }
+    );
+    if (res && res.ok) {
+      this.setData({
+        noticePondName: payload.name,
+        noticeDistrict: payload.district,
+        noticeOpenHours: payload.openHours,
+        noticePhone: payload.phone,
+        noticeContent: payload.pondRules,
+        editingNotice: false
+      });
+      wx.showToast({ title: '钓场信息已更新', icon: 'success' });
+      this.loadData();
+    }
+  },
+
   closeModals() {
-    this.setData({ showPlayerModal: false, showPkgModal: false, showImportModal: false });
+    this.setData({
+      showPlayerModal: false,
+      showPkgModal: false,
+      showImportModal: false,
+      showRuleModal: false,
+      showPondNoticeModal: false,
+      editingNotice: false
+    });
     this.setTabBarHidden(false);
   }
 });

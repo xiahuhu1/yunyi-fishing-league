@@ -130,7 +130,8 @@ Page({
         return {
           ...e,
           avatarText: p.avatarText || (e.name || '').slice(-1),
-          avatarColor: p.avatarColor || '#2563eb'
+          avatarColor: p.avatarColor || '#2563eb',
+          avatarUrl: p.avatarUrl || ''
         };
       })
     }));

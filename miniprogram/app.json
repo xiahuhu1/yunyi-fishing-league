@@ -4,6 +4,7 @@
     "pages/checkin/checkin",
     "pages/calendar/calendar",
     "pages/profile/profile",
+    "pages/mine/mine",
     "pages/record/record"
   ],
   "window": {
@@ -35,6 +36,10 @@
       {
         "pagePath": "pages/profile/profile",
         "text": "📊 档案"
+      },
+      {
+        "pagePath": "pages/mine/mine",
+        "text": "👤 我的"
       }
     ]
   },

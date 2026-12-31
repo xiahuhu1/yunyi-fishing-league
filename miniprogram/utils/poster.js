@@ -246,8 +246,8 @@ function drawMatchPoster(pageCtx, canvasId, match) {
       ctx.fillText(e.name, 66, y + 24);
 
       const tags = [];
-      if (e.shangAnPoints > 0) tags.push('上岸+2');
-      if (e.zhanMaPoints > 0) tags.push('斩马+2');
+      if (e.shangAnPoints > 0) tags.push(`上岸+${e.shangAnPoints}`);
+      if (e.zhanMaPoints > 0) tags.push(`斩马+${e.zhanMaPoints}`);
       const fishStr = e.fishCount ? `/${e.fishCount}尾` : '';
       const profitVal = Number(e.profit) || 0;
       const profitStr = e.fee ? ` · ${profitVal >= 0 ? '+¥' + profitVal : '-¥' + Math.abs(profitVal)}` : '';

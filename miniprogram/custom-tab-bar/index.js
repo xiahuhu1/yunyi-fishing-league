@@ -6,7 +6,8 @@ Component({
       { pagePath: '/pages/leaderboard/leaderboard', key: 'rank', text: '积分榜' },
       { pagePath: '/pages/checkin/checkin', key: 'live', text: '开钓中' },
       { pagePath: '/pages/calendar/calendar', key: 'cal', text: '日历' },
-      { pagePath: '/pages/profile/profile', key: 'me', text: '档案' }
+      { pagePath: '/pages/profile/profile', key: 'lib', text: '档案' },
+      { pagePath: '/pages/mine/mine', key: 'me', text: '我的' }
     ]
   },
   methods: {

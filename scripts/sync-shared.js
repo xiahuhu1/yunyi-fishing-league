@@ -16,7 +16,8 @@ const scoringTargets = [
 
 const defaultsTargets = [
   'miniprogram/utils/defaults.js',
-  'cloudfunctions/initLeague/defaults.js'
+  'cloudfunctions/initLeague/defaults.js',
+  'cloudfunctions/pondService/defaults.js'
 ];
 
 function copyTo(src, relTargets) {

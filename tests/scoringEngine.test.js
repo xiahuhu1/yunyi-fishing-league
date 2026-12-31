@@ -13,6 +13,8 @@ const {
   computeFunBadges,
   createNextSeasonConfig,
   buildLeaderboardReport,
+  buildRuleClauses,
+  normalizeRule,
   assertPermission
 } = require('../shared/scoringEngine');
 const { INITIAL_PLAYERS, INITIAL_SEASON, INITIAL_PONDS } = require('../shared/defaults');
@@ -110,16 +112,16 @@ test('4. 以下克上斩马分：赢多个高段位封顶+2，同段位/同重�
 
 test('5. 杭州渔丰垂钓园真实阶梯回鱼计算与自动判上岸', () => {
   const yufeng = INITIAL_PONDS.find(p => p._id === 'pond_yufeng');
-  const pkg2 = yufeng.packages.find(k => k.id === 'yf_20'); // 小于40斤/1元 | 40-100斤/2元 | 大于100斤/0元, 钓费120
+  const pkg2 = yufeng.packages.find(k => k.id === 'yf_20'); // 小于40斤/1元 | 40-100斤/2元 | 大于100斤/0元, 钓费128
 
   // 35斤 (<40斤): 35 * 1 = 35元，未上岸
-  const r1 = evaluateShangAn({ weight: 35, fee: 120, pkg: pkg2 });
+  const r1 = evaluateShangAn({ weight: 35, fee: 128, pkg: pkg2 });
   assert.equal(r1.returnAmount, 35);
   assert.equal(r1.isShangAn, false);
 
-  // 60斤 (40-100斤): 60 * 2 = 120元，刚好上岸
-  const r2 = evaluateShangAn({ weight: 60, fee: 120, pkg: pkg2 });
-  assert.equal(r2.returnAmount, 120);
+  // 64斤 (40-100斤): 64 * 2 = 128元，刚好上岸
+  const r2 = evaluateShangAn({ weight: 64, fee: 128, pkg: pkg2 });
+  assert.equal(r2.returnAmount, 128);
   assert.equal(r2.isShangAn, true);
 
   // 120斤 (>100斤封顶0元): 按100斤封顶 * 2 = 200元
@@ -127,12 +129,16 @@ test('5. 杭州渔丰垂钓园真实阶梯回鱼计算与自动判上岸', () =>
   assert.equal(r3.amount, 200);
   assert.equal(r3.capped, true);
 
-  // 反算上岸线应为 60 斤
-  assert.equal(calculateShangAnLine(120, pkg2), 60);
+  // 反算上岸线应为 64 斤
+  assert.equal(calculateShangAnLine(128, pkg2), 64);
 
   // 手动覆写（例如钓到标鱼）
-  const r4 = evaluateShangAn({ weight: 10, fee: 120, pkg: pkg2, manualShangAn: true });
+  const r4 = evaluateShangAn({ weight: 10, fee: 128, pkg: pkg2, manualShangAn: true });
   assert.equal(r4.isShangAn, true);
+
+  // 五小时最高3元/斤: 小于40斤/1元 | 40-80斤/2元 | 大于80斤/3元
+  const pkg3 = yufeng.packages.find(k => k.id === 'yf_30_5h');
+  assert.equal(calculateReturnAmount(85, pkg3).amount, 255);
 });
 
 test('6. 阶梯回鱼与钓场粘贴文本解析器', () => {
@@ -292,4 +298,119 @@ test('10. 宿敌交手战绩（H2H 胜负、总重差与互斩次数）', () => 
   assert.equal(h2h.weightDiff, -5);
   assert.equal(h2h.aZhanMaB, 0);
   assert.equal(h2h.bZhanMaA, 1);
+});
+
+test('11. 自定义赛制规则直接驱动算分、斩马叠加与段位晋级阈值', () => {
+  const customRule = normalizeRule({
+    id: 'rule_winter_double',
+    name: '冬季爆护翻倍赛制',
+    soloPoints: 2,
+    rankBasePoints: 2,
+    rankStepPoints: 2,
+    shangAnBonus: 3,
+    zhanMaBonus: 2,
+    zhanMaStackable: true,
+    pointsPerTier: 20,
+    extraNote: '冬季标鱼额外加餐'
+  });
+
+  // 1) 单人赛按 soloPoints + shangAnBonus 计算
+  const stateMap = {
+    p_wufuhu: { name: '五福虎', currentTier: 1 },
+    p_sudouwan: { name: '速斗万', currentTier: 1 },
+    p_sudoubao: { name: '速斗豹', currentTier: 0 }
+  };
+  const solo = scoreMatch([{ playerId: 'p_wufuhu', weight: 30, isShangAn: true }], stateMap, customRule);
+  assert.equal(solo[0].rankPoints, 2);
+  assert.equal(solo[0].shangAnPoints, 3);
+  assert.equal(solo[0].totalPoints, 5);
+
+  // 2) 3人赛：末位2分，递增2分 -> 6/4/2；速斗豹斩两位高段位且开启叠加 -> 2*2=4；上岸+3 -> 6+3+4=13
+  const multi = scoreMatch(
+    [
+      { playerId: 'p_sudoubao', weight: 60, isShangAn: true },
+      { playerId: 'p_wufuhu', weight: 40, isShangAn: false },
+      { playerId: 'p_sudouwan', weight: 20, isShangAn: false }
+    ],
+    stateMap,
+    customRule
+  );
+  const byId = Object.fromEntries(multi.map(r => [r.playerId, r]));
+  assert.equal(byId.p_sudoubao.rankPoints, 6);
+  assert.equal(byId.p_sudoubao.shangAnPoints, 3);
+  assert.equal(byId.p_sudoubao.zhanMaPoints, 4);
+  assert.equal(byId.p_sudoubao.totalPoints, 13);
+  assert.equal(byId.p_wufuhu.rankPoints, 4);
+  assert.equal(byId.p_sudouwan.rankPoints, 2);
+
+  // 3) replaySeason 按自定义 pointsPerTier=20 自动晋级（2场=26分 >= 20 -> 晋升三级大师）
+  const { stats } = replaySeason({
+    players: INITIAL_PLAYERS.slice(0, 4),
+    startTiers: INITIAL_SEASON.startTiers,
+    rule: customRule,
+    matches: [
+      {
+        _id: 'cm1',
+        matchDate: '2027-02-01',
+        entries: [
+          { playerId: 'p_sudoubao', weight: 60, isShangAn: true },
+          { playerId: 'p_wufuhu', weight: 40, isShangAn: false },
+          { playerId: 'p_sudouwan', weight: 20, isShangAn: false }
+        ]
+      },
+      {
+        _id: 'cm2',
+        matchDate: '2027-02-02',
+        entries: [
+          { playerId: 'p_sudoubao', weight: 60, isShangAn: true },
+          { playerId: 'p_wufuhu', weight: 40, isShangAn: false },
+          { playerId: 'p_sudouwan', weight: 20, isShangAn: false }
+        ]
+      }
+    ]
+  });
+  assert.equal(stats.p_sudoubao.seasonPoints, 26);
+  assert.equal(stats.p_sudoubao.currentTier, 1);
+
+  // 4) 动态规则条款生成同步反映参数与补充说明
+  const clauses = buildRuleClauses(customRule);
+  assert.equal(clauses.length, 6);
+  assert.match(clauses[1].text, /最后一名拿 2 分起，每升一名递增 2 分；单人出勤不掐鱼记 2 分/);
+  assert.match(clauses[3].text, /每击败 1 位高段位叠加 \+2 分/);
+  assert.match(clauses[4].text, /每满 20 分自动晋升 1 级/);
+  assert.equal(clauses[5].text, '冬季标鱼额外加餐');
+});
+
+test('12. 天天笑垂钓基地（保底斤数+上岸后1元/斤）与杭富钓场（分段累进回鱼）', () => {
+  const ttx = INITIAL_PONDS.find(p => p._id === 'pond_tiantianxiao');
+  const ttx3h = ttx.packages.find(k => k.id === 'ttx_3h'); // 128元3h，保底20斤，上岸(64斤)前2元/斤，上岸后1元/斤
+
+  // 钓了10斤 < 保底20斤 -> 按20斤 * 2 = 40元，亏88元，未上岸
+  const t1 = evaluateShangAn({ weight: 10, fee: 128, pkg: ttx3h });
+  assert.equal(t1.returnAmount, 40);
+  assert.equal(t1.profit, -88);
+  assert.equal(t1.isShangAn, false);
+
+  // 钓了64斤 -> 64 * 2 = 128元，刚好上岸
+  const t2 = evaluateShangAn({ weight: 64, fee: 128, pkg: ttx3h });
+  assert.equal(t2.returnAmount, 128);
+  assert.equal(t2.isShangAn, true);
+  assert.equal(calculateShangAnLine(128, ttx3h), 64);
+
+  // 钓了80斤 -> 64*2 + 16*1 = 144元，盈16元
+  const t3 = evaluateShangAn({ weight: 80, fee: 128, pkg: ttx3h });
+  assert.equal(t3.returnAmount, 144);
+  assert.equal(t3.profit, 16);
+  assert.equal(t3.isShangAn, true);
+
+  // 杭富钓场 88元5小时：小于30斤/2元 | 30-50斤/1元 | 大于50斤/0.5元（分段累进）
+  const hf = INITIAL_PONDS.find(p => p._id === 'pond_hangfu');
+  const hf5h = hf.packages.find(k => k.id === 'hf_88_5h');
+  // 50斤 = 30*2 + 20*1 = 80元（未上岸）
+  assert.equal(evaluateShangAn({ weight: 50, fee: 88, pkg: hf5h }).returnAmount, 80);
+  assert.equal(evaluateShangAn({ weight: 50, fee: 88, pkg: hf5h }).isShangAn, false);
+  // 66斤 = 30*2 + 20*1 + 16*0.5 = 88元（刚好上岸）
+  assert.equal(evaluateShangAn({ weight: 66, fee: 88, pkg: hf5h }).returnAmount, 88);
+  assert.equal(evaluateShangAn({ weight: 66, fee: 88, pkg: hf5h }).isShangAn, true);
+  assert.equal(calculateShangAnLine(88, hf5h), 66);
 });

@@ -84,13 +84,14 @@
 
         <view wx:for="{{item.entries}}" wx:for-item="entry" wx:key="playerId" class="entry-row">
           <view class="row-center" style="gap: 12rpx; flex-wrap: wrap;">
-            <view class="avatar-circle" style="width: 44rpx; height: 44rpx; font-size: 20rpx; background: {{entry.avatarColor}};">
+            <image wx:if="{{entry.avatarUrl}}" class="avatar-circle" style="width: 44rpx; height: 44rpx;" src="{{entry.avatarUrl}}" mode="aspectFill" />
+            <view wx:else class="avatar-circle" style="width: 44rpx; height: 44rpx; font-size: 20rpx; background: {{entry.avatarColor}};">
               {{entry.avatarText}}
             </view>
             <text style="font-size: 24rpx; font-weight: 700;">{{entry.name}}</text>
             <text class="sub-text">{{entry.weight}}斤{{entry.fishCount ? (' · ' + entry.fishCount + '尾') : ''}}</text>
-            <text wx:if="{{entry.shangAnPoints > 0}}" class="badge-green">上岸+2</text>
-            <text wx:if="{{entry.zhanMaPoints > 0}}" class="badge-rose">斩马+2</text>
+            <text wx:if="{{entry.shangAnPoints > 0}}" class="badge-green">上岸+{{entry.shangAnPoints}}</text>
+            <text wx:if="{{entry.zhanMaPoints > 0}}" class="badge-rose">斩马+{{entry.zhanMaPoints}}</text>
           </view>
           <text style="font-size: 26rpx; font-weight: 800; color: #2563eb;">+{{entry.totalPoints}}分</text>
         </view>

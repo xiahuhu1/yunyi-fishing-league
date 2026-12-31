@@ -3,13 +3,16 @@
  * 包含 5 位初始选手与 5 个杭州常去黑坑钓场（含杭州渔丰垂钓园真实多套餐阶梯回鱼标准）
  */
 
-const { parseTiersText } = require('./scoringEngine');
+const { parseTiersText, DEFAULT_SCORING_RULE } = require('./scoringEngine');
 
 const INITIAL_SEASON = {
   _id: 'season_2027',
   year: 2027,
   name: '2027 赛季',
   isCurrent: true,
+  activeRuleId: DEFAULT_SCORING_RULE.id,
+  scoringRule: { ...DEFAULT_SCORING_RULE },
+  ruleSets: [{ ...DEFAULT_SCORING_RULE }],
   startTiers: {
     p_wufuhu: 1,
     p_sudouwan: 1,
@@ -81,12 +84,23 @@ const INITIAL_PONDS = [
     openHours: '05:30-23:59',
     phone: '18958135798',
     fishTypes: ['鲤鱼', '草鱼', '鲫鱼', '鳊鱼'],
+    pondRules: '无限回锅鲤鱼为主，鲫鱼、草鱼、鳊鱼少量；随到随钓，支持多档阶梯回鱼。',
     packages: [
+      {
+        id: 'yf_qia_1h',
+        name: '【随到随钓】掐鱼开机',
+        durationHours: 1,
+        fee: 1,
+        returnMode: 'fixed',
+        fixedRate: 0,
+        tiersText: '固定回鱼 0元/斤（掐鱼开机）',
+        tiers: []
+      },
       {
         id: 'yf_15',
         name: '【随到随钓】回鱼1.5/斤',
         durationHours: 5,
-        fee: 100,
+        fee: 108,
         returnMode: 'tiered',
         tierCalcMode: 'bracket_cap',
         tiersText: '小于30斤/1元 | 30-100斤/1.5元 | 大于100斤/0元',
@@ -96,11 +110,21 @@ const INITIAL_PONDS = [
         id: 'yf_20',
         name: '【随到随钓】最高回鱼2元/斤',
         durationHours: 5,
-        fee: 120,
+        fee: 128,
         returnMode: 'tiered',
         tierCalcMode: 'bracket_cap',
         tiersText: '小于40斤/1元 | 40-100斤/2元 | 大于100斤/0元',
         tiers: parseTiersText('小于40斤/1元 | 40-100斤/2元 | 大于100斤/0元')
+      },
+      {
+        id: 'yf_scale_5h',
+        name: '【随到随钓】开机称重',
+        durationHours: 5,
+        fee: 0,
+        returnMode: 'fixed',
+        fixedRate: 0,
+        tiersText: '固定回鱼 0元/斤（开机称重）',
+        tiers: []
       },
       {
         id: 'yf_30_5h',
@@ -109,8 +133,8 @@ const INITIAL_PONDS = [
         fee: 150,
         returnMode: 'tiered',
         tierCalcMode: 'bracket_cap',
-        tiersText: '小于40斤/1元 | 40-100斤/3元 | 大于100斤/0元',
-        tiers: parseTiersText('小于40斤/1元 | 40-100斤/3元 | 大于100斤/0元')
+        tiersText: '小于40斤/1元 | 40-80斤/2元 | 大于80斤/3元',
+        tiers: parseTiersText('小于40斤/1元 | 40-80斤/2元 | 大于80斤/3元')
       },
       {
         id: 'yf_30_8h',
@@ -119,8 +143,139 @@ const INITIAL_PONDS = [
         fee: 200,
         returnMode: 'tiered',
         tierCalcMode: 'bracket_cap',
-        tiersText: '小于40斤/1元 | 40-100斤/3元 | 大于100斤/0元',
-        tiers: parseTiersText('小于40斤/1元 | 40-100斤/3元 | 大于100斤/0元')
+        tiersText: '小于40斤/1元 | 40-90斤/2元 | 大于90斤/3元',
+        tiers: parseTiersText('小于40斤/1元 | 40-90斤/2元 | 大于90斤/3元')
+      }
+    ],
+    isActive: true
+  },
+  {
+    _id: 'pond_tiantianxiao',
+    name: '杭州天天笑垂钓基地',
+    district: '西湖区',
+    address: '高德导航：杭州天天笑垂钓基地',
+    openHours: '06:00-次日02:00',
+    phone: '18867031616',
+    fishTypes: ['鲤鱼'],
+    pondRules:
+      '1号池大塘竞技掐鱼池（平掐100/场，塘费10元/场）；4号池斤养塘（20元/斤）；3号池鲤鱼无限回锅（2亩，水深2.3米，28钓位，智能鱼护回鱼，工作日8人以上开地氧，休息日全天开地氧）。随到随钓自选钓位，换位5元/次；限竿3.6-4.5米，主线+子线≤5米，3.6米竿梢以内禁钓，限漂60cm内。禁散炮/红虫/秒粘豆/玉米/活饵/拟饵/打浮/无铅飞铅/手抛窝/倒刺钩/越位/串护，违规清护拉黑。小卖部提供饵料及渔具租赁，鱼票不退不改签。',
+    packages: [
+      {
+        id: 'ttx_3h',
+        name: '3号池 3小时（保底20斤）',
+        durationHours: 3,
+        fee: 128,
+        returnMode: 'tiered',
+        tierCalcMode: 'progressive',
+        minGuaranteeWeight: 20,
+        tiersText: '保底20斤 | 回鱼2元/斤，上岸(64斤)后1元/斤',
+        tiers: parseTiersText('小于64斤/2元 | 大于64斤/1元')
+      },
+      {
+        id: 'ttx_4h',
+        name: '3号池 4小时（保底30斤）',
+        durationHours: 4,
+        fee: 158,
+        returnMode: 'tiered',
+        tierCalcMode: 'progressive',
+        minGuaranteeWeight: 30,
+        tiersText: '保底30斤 | 回鱼2元/斤，上岸(79斤)后1元/斤',
+        tiers: parseTiersText('小于79斤/2元 | 大于79斤/1元')
+      },
+      {
+        id: 'ttx_5h',
+        name: '3号池 5小时（保底40斤）',
+        durationHours: 5,
+        fee: 188,
+        returnMode: 'tiered',
+        tierCalcMode: 'progressive',
+        minGuaranteeWeight: 40,
+        tiersText: '保底40斤 | 回鱼2元/斤，上岸(94斤)后1元/斤',
+        tiers: parseTiersText('小于94斤/2元 | 大于94斤/1元')
+      },
+      {
+        id: 'ttx_8h',
+        name: '3号池 8小时（保底70斤）',
+        durationHours: 8,
+        fee: 278,
+        returnMode: 'tiered',
+        tierCalcMode: 'progressive',
+        minGuaranteeWeight: 70,
+        tiersText: '保底70斤 | 回鱼2元/斤，上岸(139斤)后1元/斤',
+        tiers: parseTiersText('小于139斤/2元 | 大于139斤/1元')
+      },
+      {
+        id: 'ttx_practice',
+        name: '3号池 练竿3小时（不回鱼）',
+        durationHours: 3,
+        fee: 50,
+        returnMode: 'fixed',
+        fixedRate: 0,
+        tiersText: '固定回鱼 0元/斤（练竿不回鱼）',
+        tiers: []
+      },
+      {
+        id: 'ttx_pool1',
+        name: '1号池 竞技掐鱼池（塘费10元）',
+        durationHours: 4,
+        fee: 10,
+        returnMode: 'fixed',
+        fixedRate: 0,
+        tiersText: '平掐100元/场，塘费10元/场（不回鱼）',
+        tiers: []
+      },
+      {
+        id: 'ttx_pool4',
+        name: '4号池 斤养塘（20元/斤）',
+        durationHours: 4,
+        fee: 0,
+        returnMode: 'fixed',
+        fixedRate: 0,
+        tiersText: '斤养塘收费20元/斤（按实际鱼获结算）',
+        tiers: []
+      }
+    ],
+    isActive: true
+  },
+  {
+    _id: 'pond_hangfu',
+    name: '杭富钓场',
+    district: '富阳区',
+    address: '浙江省杭州市富阳区',
+    openHours: '00:00-23:59',
+    phone: '18966161651',
+    fishTypes: ['鲤鱼'],
+    pondRules: '24小时营业，环境优美交通便利；随到随钓，支持分段阶梯回鱼与连竿练竿场。',
+    packages: [
+      {
+        id: 'hf_68_4h',
+        name: '【随到随钓】鲤鱼68一场已经加开机费',
+        durationHours: 4,
+        fee: 68,
+        returnMode: 'tiered',
+        tierCalcMode: 'progressive',
+        tiersText: '小于30斤/2元 | 30-70斤/0.5元 | 大于70斤/0.5元',
+        tiers: parseTiersText('小于30斤/2元 | 30-70斤/0.5元 | 大于70斤/0.5元')
+      },
+      {
+        id: 'hf_39_3h',
+        name: '【随到随钓】连竿3个小时30元+开机9元不回鱼',
+        durationHours: 3,
+        fee: 39,
+        returnMode: 'fixed',
+        fixedRate: 0,
+        tiersText: '固定回鱼 0元/斤（不回鱼）',
+        tiers: []
+      },
+      {
+        id: 'hf_88_5h',
+        name: '【随到随钓】5个小时垂钓',
+        durationHours: 5,
+        fee: 88,
+        returnMode: 'tiered',
+        tierCalcMode: 'progressive',
+        tiersText: '小于30斤/2元 | 30-50斤/1元 | 大于50斤/0.5元',
+        tiers: parseTiersText('小于30斤/2元 | 30-50斤/1元 | 大于50斤/0.5元')
       }
     ],
     isActive: true
@@ -133,6 +288,7 @@ const INITIAL_PONDS = [
     openHours: '06:00-22:00',
     phone: '',
     fishTypes: ['鲤鱼', '鲫鱼'],
+    pondRules: '',
     packages: [
       {
         id: 'kg_reg',
@@ -165,6 +321,7 @@ const INITIAL_PONDS = [
     openHours: '06:00-22:00',
     phone: '',
     fishTypes: ['鲤鱼', '黄金鲫'],
+    pondRules: '',
     packages: [
       {
         id: 'hh_reg',
@@ -184,60 +341,6 @@ const INITIAL_PONDS = [
         returnMode: 'fixed',
         fixedRate: 5,
         tiersText: '固定回鱼 5元/斤',
-        tiers: []
-      }
-    ],
-    isActive: true
-  },
-  {
-    _id: 'pond_tiantianxiao',
-    name: '杭州天天笑垂钓基地',
-    district: '西湖区',
-    address: '浙江省杭州市西湖区',
-    openHours: '06:00-22:00',
-    phone: '',
-    fishTypes: ['鲤鱼'],
-    packages: [
-      {
-        id: 'ttx_reg',
-        name: '正钓 4小时（回鱼5.5元/斤）',
-        durationHours: 4,
-        fee: 220,
-        returnMode: 'fixed',
-        fixedRate: 5.5,
-        tiersText: '固定回鱼 5.5元/斤',
-        tiers: []
-      },
-      {
-        id: 'ttx_tl',
-        name: '偷驴 4小时（回鱼5.5元/斤）',
-        durationHours: 4,
-        fee: 120,
-        returnMode: 'fixed',
-        fixedRate: 5.5,
-        tiersText: '固定回鱼 5.5元/斤',
-        tiers: []
-      }
-    ],
-    isActive: true
-  },
-  {
-    _id: 'pond_hangfu',
-    name: '杭富钓场',
-    district: '富阳区',
-    address: '浙江省杭州市富阳区',
-    openHours: '06:00-22:00',
-    phone: '',
-    fishTypes: ['鲤鱼'],
-    packages: [
-      {
-        id: 'hf_reg',
-        name: '正钓 5小时（回鱼4.5元/斤）',
-        durationHours: 5,
-        fee: 200,
-        returnMode: 'fixed',
-        fixedRate: 4.5,
-        tiersText: '固定回鱼 4.5元/斤',
         tiers: []
       }
     ],

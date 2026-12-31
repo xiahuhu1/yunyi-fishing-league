@@ -1,19 +1,93 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
-const { createNextSeasonConfig } = require('./scoringEngine');
+const {
+  DEFAULT_SCORING_RULE,
+  normalizeRule,
+  replaySeason,
+  computeCareerStats,
+  createNextSeasonConfig
+} = require('./scoringEngine');
 
 /**
- * 赛季查询与跨年开启新赛季（积分归零，段位永久保留）
+ * 确保赛季文档上存在规范化的 ruleSets / activeRuleId / scoringRule
+ */
+function ensureSeasonRules(season) {
+  if (!season) return season;
+  const rawList = Array.isArray(season.ruleSets) && season.ruleSets.length > 0
+    ? season.ruleSets
+    : [season.scoringRule || DEFAULT_SCORING_RULE];
+  const ruleSets = rawList.map(normalizeRule);
+  const activeRuleId = season.activeRuleId && ruleSets.some(r => r.id === season.activeRuleId)
+    ? season.activeRuleId
+    : ruleSets[0].id;
+  const scoringRule = ruleSets.find(r => r.id === activeRuleId) || ruleSets[0];
+  return {
+    ...season,
+    ruleSets,
+    activeRuleId,
+    scoringRule
+  };
+}
+
+/**
+ * 按最新生效赛制重演本赛季全部场次，同步更新 matches、seasons.standings 与 players
+ */
+async function replaySeasonWithRule(season, activeRule) {
+  const playersRes = await db.collection('players').where({ isActive: true }).limit(100).get();
+  const matchesRes = await db.collection('matches').where({ seasonId: season._id }).limit(1000).get();
+
+  const { standings, computedMatches } = replaySeason({
+    players: playersRes.data,
+    startTiers: season.startTiers || {},
+    matches: matchesRes.data,
+    rule: activeRule
+  });
+
+  for (const m of computedMatches) {
+    await db.collection('matches').doc(m._id).update({
+      data: {
+        entries: m.entries,
+        ruleId: activeRule.id,
+        ruleName: activeRule.name,
+        updatedAt: Date.now()
+      }
+    });
+  }
+
+  const allMatchesRes = await db.collection('matches').limit(1000).get();
+  const careerMap = computeCareerStats({
+    players: playersRes.data,
+    allMatches: allMatchesRes.data
+  });
+
+  const startTiers = season.startTiers || {};
+  for (const s of standings) {
+    const baseTier = startTiers[s.playerId] !== undefined ? Number(startTiers[s.playerId]) : 0;
+    const nextTier = Math.max(baseTier, Number(s.currentTier) || 0);
+    await db.collection('players').doc(s.playerId).update({
+      data: {
+        currentTier: nextTier,
+        careerStats: careerMap[s.playerId],
+        updatedAt: Date.now()
+      }
+    });
+  }
+
+  return { standings, matchCount: computedMatches.length };
+}
+
+/**
+ * 赛季查询、赛制规则增改切换与跨年开启新赛季（积分归零，段位永久保留）
  */
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
-  const { action = 'current', seasonId, nextYear } = event;
+  const { action = 'current', seasonId, nextYear, ruleData, ruleId, setActive } = event;
   const col = db.collection('seasons');
 
   if (action === 'list') {
     const res = await col.orderBy('year', 'desc').get();
-    return { ok: true, seasons: res.data };
+    return { ok: true, seasons: res.data.map(ensureSeasonRules) };
   }
 
   if (action === 'current') {
@@ -26,8 +100,95 @@ exports.main = async (event) => {
       season = res.data[0];
     }
     if (!season) return { ok: false, needInit: true, message: '尚未初始化赛季数据' };
+    const normalizedSeason = ensureSeasonRules(season);
     const matchCountRes = await db.collection('matches').where({ seasonId: season._id }).count();
-    return { ok: true, season, matchCount: matchCountRes.total };
+    return { ok: true, season: normalizedSeason, matchCount: matchCountRes.total };
+  }
+
+  if (action === 'saveRule' || action === 'activateRule' || action === 'deleteRule') {
+    const userRes = await db.collection('users').where({ openid: OPENID }).get();
+    const user = userRes.data[0];
+    if (!user || user.role !== 'admin') {
+      return { ok: false, message: '仅管理员可新增或修改赛制规则' };
+    }
+
+    let curr;
+    if (seasonId) {
+      const res = await col.doc(seasonId).get();
+      curr = res.data;
+    } else {
+      const res = await col.where({ isCurrent: true }).limit(1).get();
+      curr = res.data[0];
+    }
+    if (!curr) return { ok: false, message: '当前无活跃赛季' };
+
+    const normalizedSeason = ensureSeasonRules(curr);
+    let ruleSets = [...normalizedSeason.ruleSets];
+    let activeRuleId = normalizedSeason.activeRuleId;
+    let shouldReplay = false;
+
+    if (action === 'saveRule') {
+      if (!ruleData || !String(ruleData.name || '').trim()) {
+        return { ok: false, message: '请填写赛制规则名称' };
+      }
+      const isEdit = Boolean(ruleData.id && ruleSets.some(r => r.id === ruleData.id));
+      const newRule = normalizeRule({
+        ...ruleData,
+        id: isEdit ? ruleData.id : `rule_${Date.now()}_${Math.floor(Math.random() * 1000)}`
+      });
+
+      if (isEdit) {
+        ruleSets = ruleSets.map(r => (r.id === newRule.id ? newRule : r));
+        if (newRule.id === activeRuleId || setActive) {
+          activeRuleId = newRule.id;
+          shouldReplay = true;
+        }
+      } else {
+        ruleSets.push(newRule);
+        if (setActive !== false) {
+          activeRuleId = newRule.id;
+          shouldReplay = true;
+        }
+      }
+    } else if (action === 'activateRule') {
+      const target = ruleSets.find(r => r.id === ruleId);
+      if (!target) return { ok: false, message: '未找到指定赛制规则' };
+      activeRuleId = target.id;
+      shouldReplay = true;
+    } else if (action === 'deleteRule') {
+      if (ruleSets.length <= 1) {
+        return { ok: false, message: '至少需要保留一套赛制规则' };
+      }
+      if (ruleId === activeRuleId) {
+        return { ok: false, message: '请先切换启用其他赛制，再删除当前赛制' };
+      }
+      ruleSets = ruleSets.filter(r => r.id !== ruleId);
+    }
+
+    const activeRule = ruleSets.find(r => r.id === activeRuleId) || ruleSets[0];
+    const patch = {
+      ruleSets,
+      activeRuleId: activeRule.id,
+      scoringRule: activeRule,
+      updatedAt: Date.now()
+    };
+
+    let matchCount = 0;
+    if (shouldReplay) {
+      const summary = await replaySeasonWithRule(normalizedSeason, activeRule);
+      patch.standings = summary.standings;
+      matchCount = summary.matchCount;
+    }
+
+    await col.doc(normalizedSeason._id).update({ data: patch });
+    return {
+      ok: true,
+      replayed: shouldReplay,
+      matchCount,
+      ruleSets,
+      activeRuleId: activeRule.id,
+      scoringRule: activeRule
+    };
   }
 
   if (action === 'startNextSeason') {
@@ -40,13 +201,17 @@ exports.main = async (event) => {
     const curr = currRes.data[0];
     if (!curr) return { ok: false, message: '当前无活跃赛季' };
 
-    const targetYear = Number(nextYear) || (curr.year + 1);
+    const normalizedCurr = ensureSeasonRules(curr);
+    const targetYear = Number(nextYear) || (normalizedCurr.year + 1);
     const nextConfig = createNextSeasonConfig({
       nextYear: targetYear,
-      prevStandings: curr.standings || []
+      prevStandings: normalizedCurr.standings || [],
+      scoringRule: normalizedCurr.scoringRule,
+      ruleSets: normalizedCurr.ruleSets,
+      activeRuleId: normalizedCurr.activeRuleId
     });
 
-    await col.doc(curr._id).update({ data: { isCurrent: false } });
+    await col.doc(normalizedCurr._id).update({ data: { isCurrent: false } });
     await col.add({ data: { ...nextConfig, createdAt: Date.now() } });
     return { ok: true, season: nextConfig };
   }
@@ -70,11 +235,22 @@ exports.main = async (event) => {
       await db.collection('checkins').doc(c._id).remove();
     }
 
-    // 3. 恢复当前赛季 standings 与每位选手的初始段位、生涯数据归零（保留钓场、套餐、选手档案与微信绑定）
-    const currRes = await col.where({ isCurrent: true }).limit(1).get();
-    const curr = currRes.data[0];
+    // 3. 清理测试期间误开的多余未来赛季（>2027），恢复 2027 赛季为当前赛季，并保留已自定义的赛制规则、钓场、选手头像与微信绑定
+    const allSeasonsRes = await col.limit(100).get();
+    const curr = allSeasonsRes.data.find(s => s.isCurrent) || allSeasonsRes.data[0];
+    const normalizedCurr = curr ? ensureSeasonRules(curr) : null;
+    let baseSeason = allSeasonsRes.data.find(s => s._id === 'season_2027' || s.year === 2027) || curr;
+
+    for (const s of allSeasonsRes.data) {
+      if (baseSeason && s._id !== baseSeason._id && Number(s.year) > 2027) {
+        await col.doc(s._id).remove();
+      } else if (baseSeason && s._id !== baseSeason._id && s.isCurrent) {
+        await col.doc(s._id).update({ data: { isCurrent: false } });
+      }
+    }
+
     const playersRes = await db.collection('players').where({ isActive: true }).limit(100).get();
-    const startTiers = (curr && curr.startTiers) || {};
+    const startTiers = (baseSeason && baseSeason.startTiers) || {};
 
     const resetStandings = [];
     for (const p of playersRes.data) {
@@ -103,6 +279,7 @@ exports.main = async (event) => {
         name: p.name,
         avatarText: p.avatarText || p.name.slice(-1),
         avatarColor: p.avatarColor || '#2563eb',
+        avatarUrl: p.avatarUrl || '',
         startTier: initTier,
         currentTier: initTier,
         seasonPoints: 0,
@@ -120,14 +297,30 @@ exports.main = async (event) => {
       });
     }
 
-    if (curr) {
-      await col.doc(curr._id).update({
-        data: { standings: resetStandings, updatedAt: Date.now() }
+    resetStandings.sort(
+      (a, b) =>
+        (Number(b.currentTier) || 0) - (Number(a.currentTier) || 0) ||
+        String(a.name || '').localeCompare(String(b.name || ''))
+    );
+
+    if (baseSeason) {
+      await col.doc(baseSeason._id).update({
+        data: {
+          year: 2027,
+          name: '2027 赛季',
+          isCurrent: true,
+          ruleSets: normalizedCurr ? normalizedCurr.ruleSets : [DEFAULT_SCORING_RULE],
+          activeRuleId: normalizedCurr ? normalizedCurr.activeRuleId : DEFAULT_SCORING_RULE.id,
+          scoringRule: normalizedCurr ? normalizedCurr.scoringRule : DEFAULT_SCORING_RULE,
+          standings: resetStandings,
+          updatedAt: Date.now()
+        }
       });
     }
 
     return {
       ok: true,
+      seasonName: '2027 赛季',
       clearedMatches: matchesRes.data.length,
       clearedCheckins: checkinsRes.data.length
     };

@@ -31,6 +31,35 @@
   margin-bottom: 12rpx;
 }
 
+.pond-phone {
+  color: #2563eb;
+  font-weight: 600;
+  margin-left: 8rpx;
+}
+
+.pond-notice-btn {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 16rpx;
+  padding: 10rpx 18rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
+.notice-detail-box {
+  background: #f8fafc;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 16rpx;
+  padding: 22rpx;
+  font-size: 25rpx;
+  line-height: 1.7;
+  color: #334155;
+  white-space: pre-wrap;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
 .pkg-act-edit {
   font-size: 22rpx;
   font-weight: 600;
@@ -113,6 +142,46 @@
 
 .rule-p {
   margin-bottom: 12rpx;
+}
+
+.rule-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-bottom: 16rpx;
+}
+
+.rule-tag {
+  font-size: 21rpx;
+  font-weight: 600;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1rpx solid #bfdbfe;
+  border-radius: 10rpx;
+  padding: 4rpx 12rpx;
+}
+
+.modal-sheet-scroll {
+  max-height: 82vh;
+  overflow-y: auto;
+}
+
+.rule-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0 16rpx;
+}
+
+.rule-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f8fafc;
+  border: 1rpx solid #e2e8f0;
+  border-radius: 16rpx;
+  padding: 14rpx 18rpx;
+  margin-bottom: 16rpx;
+  gap: 16rpx;
 }
 
 .bold {

@@ -87,6 +87,21 @@ exports.main = async (event) => {
     return { ok: true, role: nextRole };
   }
 
+  if (action === 'unbindPlayer') {
+    if (me.role !== 'admin') return { ok: false, message: '仅管理员可解除选手微信绑定' };
+    if (!playerId) return { ok: false, message: '缺少选手 ID' };
+    const targetRes = await usersCol.where({ playerId }).get();
+    if (targetRes.data.length === 0) {
+      return { ok: false, message: '该选手当前未绑定微信号' };
+    }
+    for (const u of targetRes.data) {
+      await usersCol.doc(u._id).update({
+        data: { playerId: '', updatedAt: Date.now() }
+      });
+    }
+    return { ok: true };
+  }
+
   if (action === 'setRole') {
     if (me.role !== 'admin') return { ok: false, message: '仅管理员可调整角色' };
     if (!targetOpenid || !['admin', 'player'].includes(role)) {
