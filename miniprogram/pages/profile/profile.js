@@ -91,8 +91,15 @@ Page({
   },
 
   onShow() {
+    const anyModalOpen = Boolean(
+      this.data.showPlayerModal ||
+      this.data.showPkgModal ||
+      this.data.showImportModal ||
+      this.data.showPondNoticeModal ||
+      this.data.showRuleModal
+    );
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().setData({ selected: 3, hidden: false });
+      this.getTabBar().setData({ selected: 3, hidden: anyModalOpen });
     }
     this.loadData(false);
   },

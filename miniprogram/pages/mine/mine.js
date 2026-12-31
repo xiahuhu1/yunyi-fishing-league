@@ -38,7 +38,7 @@ Page({
 
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().setData({ selected: 4, hidden: false });
+      this.getTabBar().setData({ selected: 4, hidden: Boolean(this.data.showEditModal) });
     }
     this.loadData(false);
   },
@@ -291,6 +291,7 @@ Page({
   onChooseAvatar(e) {
     const avatarUrl = e && e.detail && e.detail.avatarUrl;
     if (!avatarUrl) return;
+    this.setTabBarHidden(true);
     this.setData({
       editAvatarPreview: avatarUrl,
       tempAvatarPath: avatarUrl
