@@ -12,6 +12,7 @@ Page({
   data: {
     subTab: 'ponds', // 'ponds' | 'players' | 'rules'
     isAdmin: false,
+    isSuperAdmin: false,
     myPlayerId: '',
     myPlayerName: '未绑定',
     ponds: [],
@@ -138,6 +139,7 @@ Page({
         ...p,
         tierInfo: getTierInfo(p.currentTier || 0),
         isBound: Boolean(boundUser),
+        isPlayerSuperAdmin: Boolean(boundUser && boundUser.isSuperAdmin),
         isPlayerAdmin: Boolean(boundUser && boundUser.role === 'admin'),
         isSelf: p._id === user.playerId,
         seasonPoints: st.seasonPoints || 0,
@@ -175,6 +177,7 @@ Page({
 
     const viewPatch = {
       isAdmin: user.role === 'admin',
+      isSuperAdmin: Boolean(user.isSuperAdmin),
       myPlayerId: user.playerId || '',
       myPlayerName: me ? me.name : '未绑定（点击下方选手绑定）',
       ponds: (pondRes && pondRes.ponds) || [],
@@ -547,17 +550,31 @@ Page({
 
   handleResetTestData() {
     wx.showModal({
-      title: '清空测试数据并恢复 2027 赛季？',
-      content: '将清空测试比赛与签到记录、清理误开的未来测试赛季并将当前赛季恢复为「2027 赛季」（保留钓场套餐、自定义赛制、选手头像与微信绑定）。确认重置吗？',
+      title: '⚠️ 高危操作：清空全部比赛与签到？',
+      content: '此操作将永久删除所有比赛与签到记录、清空生涯数据并将段位恢复为初始状态（仅保留钓场、规则、选手与微信绑定）。确定要继续吗？',
       confirmColor: '#e11d48',
-      confirmText: '确认重置',
-      success: async res => {
+      confirmText: '继续下一步',
+      success: res => {
         if (!res.confirm) return;
-        const r = await callCloud('seasonService', { action: 'resetTestData' }, { loadingText: '正在恢复 2027 赛季...' });
-        if (r && r.ok) {
-          wx.showToast({ title: '已恢复 2027 赛季并清空测试数据', icon: 'none', duration: 2400 });
-          this.loadData();
-        }
+        wx.showModal({
+          title: '二次确认（防误触）',
+          editable: true,
+          placeholderText: '请输入「确认清空」四个字',
+          confirmColor: '#e11d48',
+          confirmText: '立即清空重置',
+          success: async res2 => {
+            if (!res2.confirm) return;
+            if (String(res2.content || '').trim() !== '确认清空') {
+              wx.showToast({ title: '输入口令不匹配，已取消清空', icon: 'none', duration: 2200 });
+              return;
+            }
+            const r = await callCloud('seasonService', { action: 'resetTestData' }, { loadingText: '正在恢复 2027 赛季...' });
+            if (r && r.ok) {
+              wx.showToast({ title: '已恢复 2027 赛季并清空测试数据', icon: 'none', duration: 2400 });
+              this.loadData(true);
+            }
+          }
+        });
       }
     });
   },

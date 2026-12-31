@@ -24,11 +24,24 @@ exports.main = async (event) => {
     return { _id: addRes._id, ...doc };
   }
 
+  async function resolveSuperAdmin(userDoc) {
+    if (!userDoc || userDoc.role !== 'admin') return false;
+    if (typeof userDoc.isSuperAdmin === 'boolean') return userDoc.isSuperAdmin;
+    if (userDoc.playerId === 'p_wufuhu') return true;
+    const adminsRes = await usersCol.where({ role: 'admin' }).limit(50).get();
+    const admins = adminsRes.data || [];
+    const explicitSuper = admins.find(a => a.isSuperAdmin === true || a.playerId === 'p_wufuhu');
+    if (explicitSuper) return explicitSuper.openid === userDoc.openid;
+    admins.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    return Boolean(admins[0] && admins[0].openid === userDoc.openid);
+  }
+
   const me = await getOrCreateUser();
+  const meIsSuperAdmin = await resolveSuperAdmin(me);
 
   if (action === 'me') {
     const playersRes = await db.collection('players').where({ isActive: true }).get();
-    return { ok: true, user: me, players: playersRes.data };
+    return { ok: true, user: { ...me, isSuperAdmin: meIsSuperAdmin }, players: playersRes.data };
   }
 
   if (action === 'bindPlayer') {
@@ -58,18 +71,26 @@ exports.main = async (event) => {
   if (action === 'listBoundUsers') {
     if (me.role !== 'admin') return { ok: false, message: '仅管理员可查看绑定列表' };
     const allUsers = await usersCol.limit(100).get();
+    const admins = allUsers.data.filter(u => u.role === 'admin');
+    const explicitSuper = admins.find(a => a.isSuperAdmin === true || a.playerId === 'p_wufuhu');
+    const sortedAdmins = [...admins].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const superOpenid = explicitSuper ? explicitSuper.openid : (sortedAdmins[0] ? sortedAdmins[0].openid : '');
     return {
       ok: true,
-      users: allUsers.data.map(u => ({
-        openid: u.openid,
-        playerId: u.playerId || '',
-        role: u.role || 'player'
-      }))
+      users: allUsers.data.map(u => {
+        const isSuper = u.role === 'admin' && (typeof u.isSuperAdmin === 'boolean' ? u.isSuperAdmin : u.openid === superOpenid);
+        return {
+          openid: u.openid,
+          playerId: u.playerId || '',
+          role: u.role || 'player',
+          isSuperAdmin: isSuper
+        };
+      })
     };
   }
 
   if (action === 'togglePlayerAdmin') {
-    if (me.role !== 'admin') return { ok: false, message: '仅管理员可设置副管理员' };
+    if (!meIsSuperAdmin) return { ok: false, message: '仅主管理员可设置或取消副管理员' };
     const { makeAdmin } = event;
     if (!playerId) return { ok: false, message: '缺少选手 ID' };
     const targetRes = await usersCol.where({ playerId }).get();
@@ -82,9 +103,9 @@ exports.main = async (event) => {
     }
     const nextRole = makeAdmin ? 'admin' : 'player';
     await usersCol.doc(target._id).update({
-      data: { role: nextRole, updatedAt: Date.now() }
+      data: { role: nextRole, isSuperAdmin: false, updatedAt: Date.now() }
     });
-    return { ok: true, role: nextRole };
+    return { ok: true, role: nextRole, isSuperAdmin: false };
   }
 
   if (action === 'unbindPlayer') {

@@ -5,6 +5,7 @@ const { getTierInfo, normalizeRule, computeFunBadges } = require('../../utils/sc
 Page({
   data: {
     isAdmin: false,
+    isSuperAdmin: false,
     seasonName: '2027 赛季',
     pointsPerTier: 100,
     players: [],
@@ -55,6 +56,7 @@ Page({
     ]);
     const user = app.globalData.user || {};
     const isAdmin = user.role === 'admin';
+    const isSuperAdmin = Boolean(user.isSuperAdmin);
 
     const players = (playerRes && playerRes.players) || [];
     const playerNames = players.map(p => p.name);
@@ -69,6 +71,7 @@ Page({
     if (!myPlayer) {
       this.setData({
         isAdmin,
+        isSuperAdmin,
         seasonName: (season && season.name) || '2027 赛季',
         pointsPerTier,
         players,
@@ -181,6 +184,7 @@ Page({
 
     const viewPatch = {
       isAdmin,
+      isSuperAdmin,
       seasonName: (season && season.name) || '2027 赛季',
       pointsPerTier,
       players,

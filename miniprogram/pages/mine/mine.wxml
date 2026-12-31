@@ -34,7 +34,8 @@
             <view class="row-center" style="gap: 10rpx; flex-wrap: wrap;">
               <text class="mine-name">{{myPlayer.name}}</text>
               <text class="mine-tier-pill">{{myStats.tierFullName}}</text>
-              <text wx:if="{{isAdmin}}" class="mine-role-pill">管理员</text>
+              <text wx:if="{{isSuperAdmin}}" class="mine-role-pill">管理员</text>
+              <text wx:elif="{{isAdmin}}" class="mine-role-pill">副管理员</text>
             </view>
             <view class="mine-motto">{{myPlayer.motto || '水畔见真章，竿竿爆护！'}}</view>
             <view wx:if="{{myPlayer.gear}}" class="mine-gear">装备：{{myPlayer.gear}}</view>

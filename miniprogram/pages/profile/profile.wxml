@@ -5,7 +5,7 @@
       <view>
         <view class="row-center" style="gap: 10rpx;">
           <view class="ui-icon i-shield"></view>
-          <text class="section-title">{{isAdmin ? '管理员身份' : '选手身份'}}</text>
+          <text class="section-title">{{isSuperAdmin ? '管理员身份' : (isAdmin ? '副管理员身份' : '选手身份')}}</text>
           <text class="badge-blue">{{myPlayerName}}</text>
         </view>
         <view class="sub-text" style="margin-top: 6rpx;">
@@ -34,9 +34,6 @@
         <view class="ui-icon ui-icon-sm i-camera"></view>
         <text>购票页截图建档</text>
       </view>
-    </view>
-    <view wx:if="{{isAdmin}}" class="btn-outline" style="margin-bottom: 18rpx; text-align: center;" bindtap="syncDefaultPonds">
-      一键同步最新内置钓场库（渔丰 / 天天笑 / 杭富）
     </view>
 
     <view wx:for="{{ponds}}" wx:key="_id" class="card">
@@ -134,7 +131,8 @@
               <view class="row-center" style="gap: 10rpx; flex-wrap: wrap;">
                 <text class="section-title">{{item.name}}</text>
                 <text class="badge-blue">{{item.tierInfo.shortName}}</text>
-                <text wx:if="{{item.isPlayerAdmin}}" class="badge-green">管理员</text>
+                <text wx:if="{{item.isPlayerSuperAdmin}}" class="badge-green">管理员</text>
+                <text wx:elif="{{item.isPlayerAdmin}}" class="badge-gold">副管理员</text>
               </view>
               <view class="sub-text" style="margin-top: 6rpx;">宣言：{{item.motto || '暂无垂钓宣言'}}</view>
               <view class="sub-text">装备：{{item.gear || '暂无常用装备'}}</view>
@@ -177,8 +175,8 @@
           <view wx:if="{{isAdmin && item.isBound && !item.isSelf}}" class="btn-outline player-act-btn" style="color: #e11d48; border-color: #fda4af;" data-id="{{item._id}}" bindtap="handleUnbindPlayer">
             解绑微信
           </view>
-          <view wx:if="{{isAdmin && !item.isSelf}}" class="btn-outline player-act-btn" data-id="{{item._id}}" bindtap="handleTogglePlayerAdmin">
-            {{item.isPlayerAdmin ? '取消管理员' : '设为管理员'}}
+          <view wx:if="{{isSuperAdmin && !item.isSelf}}" class="btn-outline player-act-btn" data-id="{{item._id}}" bindtap="handleTogglePlayerAdmin">
+            {{item.isPlayerAdmin ? '取消副管理员' : '设为副管理员'}}
           </view>
           <view wx:if="{{isAdmin}}" class="btn-outline player-act-btn row-center" data-id="{{item._id}}" bindtap="openPlayerModal">
             <view class="ui-icon ui-icon-sm i-edit"></view>
@@ -234,10 +232,10 @@
       </view>
     </view>
 
-    <view wx:if="{{isAdmin}}" class="btn-outline" style="margin-top: 12rpx;" bindtap="handleStartNextSeason">
+    <view wx:if="{{isSuperAdmin}}" class="btn-outline" style="margin-top: 12rpx;" bindtap="handleStartNextSeason">
       跨年开启下一赛季（归零积分·保留段位）
     </view>
-    <view wx:if="{{isAdmin}}" class="btn-danger-outline" style="margin-top: 18rpx;" bindtap="handleResetTestData">
+    <view wx:if="{{isSuperAdmin}}" class="btn-danger-outline" style="margin-top: 18rpx;" bindtap="handleResetTestData">
       清空测试数据并重置当前赛季
     </view>
   </view>

@@ -191,11 +191,23 @@ exports.main = async (event) => {
     };
   }
 
-  if (action === 'startNextSeason') {
-    const userRes = await db.collection('users').where({ openid: OPENID }).get();
+  async function isSuperAdminOpenid(openid) {
+    const userRes = await db.collection('users').where({ openid }).get();
     const user = userRes.data[0];
-    if (!user || user.role !== 'admin') {
-      return { ok: false, message: '仅管理员可开启新赛季' };
+    if (!user || user.role !== 'admin') return false;
+    if (typeof user.isSuperAdmin === 'boolean') return user.isSuperAdmin;
+    if (user.playerId === 'p_wufuhu') return true;
+    const adminsRes = await db.collection('users').where({ role: 'admin' }).limit(50).get();
+    const admins = adminsRes.data || [];
+    const explicitSuper = admins.find(a => a.isSuperAdmin === true || a.playerId === 'p_wufuhu');
+    if (explicitSuper) return explicitSuper.openid === openid;
+    admins.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    return Boolean(admins[0] && admins[0].openid === openid);
+  }
+
+  if (action === 'startNextSeason') {
+    if (!(await isSuperAdminOpenid(OPENID))) {
+      return { ok: false, message: '仅主管理员可跨年开启新赛季' };
     }
     const currRes = await col.where({ isCurrent: true }).limit(1).get();
     const curr = currRes.data[0];
@@ -217,10 +229,8 @@ exports.main = async (event) => {
   }
 
   if (action === 'resetTestData') {
-    const userRes = await db.collection('users').where({ openid: OPENID }).get();
-    const user = userRes.data[0];
-    if (!user || user.role !== 'admin') {
-      return { ok: false, message: '仅管理员可执行数据重置' };
+    if (!(await isSuperAdminOpenid(OPENID))) {
+      return { ok: false, message: '仅主管理员可执行清空与重置操作' };
     }
 
     // 1. 清空全部测试比赛记录
