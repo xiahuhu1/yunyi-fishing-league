@@ -40,7 +40,18 @@
       <view class="card-body">
         <view style="margin-bottom: 14rpx;">
           <view class="row-between" style="gap: 10rpx;">
-            <text class="section-title" style="flex: 1; min-width: 0;">{{item.name}}</text>
+            <view class="row-center" style="gap: 10rpx; flex: 1; min-width: 0; flex-wrap: wrap;">
+              <text class="section-title">{{item.name}}</text>
+              <view
+                wx:if="{{isAdmin}}"
+                class="pond-loc-chip"
+                data-pondid="{{item._id}}"
+                bindtap="handlePinPondLocation"
+              >
+                <view class="ui-icon ui-icon-sm i-pin" style="width: 20rpx; height: 20rpx;"></view>
+                <text>定位</text>
+              </view>
+            </view>
             <view class="row-center" style="gap: 8rpx; flex-shrink: 0;">
               <view
                 wx:if="{{item.pondRules || isAdmin}}"
@@ -295,10 +306,7 @@
           {{noticeDistrict}} · 营业 {{noticeOpenHours}}{{noticePhone ? (' · 电话 ' + noticePhone) : ''}}
         </view>
         <view class="notice-detail-box">{{noticeContent || '暂无钓场公告，管理员可点击下方按钮编辑钓场信息与公告。'}}</view>
-        <view wx:if="{{isAdmin}}" class="row-between" style="margin-top: 20rpx; gap: 14rpx;">
-          <view class="btn-outline" style="flex: 1; text-align: center;" data-pondid="{{noticePondId}}" bindtap="handlePinPondLocation">地图微调定位</view>
-          <view class="btn-primary" style="flex: 1.4; text-align: center;" bindtap="startEditPondNotice">编辑信息与公告</view>
-        </view>
+        <view wx:if="{{isAdmin}}" class="btn-primary" style="margin-top: 20rpx;" bindtap="startEditPondNotice">编辑钓场信息与公告</view>
       </view>
       <view wx:else>
         <view class="sub-text" style="margin-bottom: 6rpx;">钓场名称</view>
