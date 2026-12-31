@@ -479,10 +479,27 @@ Page({
     wx.makePhoneCall({ phoneNumber: String(phone) });
   },
 
+  openPondMapNav(e) {
+    const pondId = e.currentTarget.dataset.pondid;
+    const pond = this.data.ponds.find(p => p._id === pondId);
+    if (!pond || !pond.latitude || !pond.longitude) return;
+    wx.openLocation({
+      latitude: Number(pond.latitude),
+      longitude: Number(pond.longitude),
+      name: pond.name || '黑坑钓场',
+      address: pond.address || pond.district || '',
+      scale: 15
+    });
+  },
+
   handlePinPondLocation(e) {
     const pondId = e.currentTarget.dataset.pondid;
     const pond = this.data.ponds.find(p => p._id === pondId);
     if (!pond) return;
+    if (this.data.showPondNoticeModal) {
+      this.setData({ showPondNoticeModal: false, editingNotice: false });
+      this.setTabBarHidden(false);
+    }
     wx.chooseLocation({
       latitude: pond.latitude || undefined,
       longitude: pond.longitude || undefined,
