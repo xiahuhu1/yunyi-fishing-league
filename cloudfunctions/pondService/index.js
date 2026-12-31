@@ -14,7 +14,19 @@ exports.main = async (event) => {
 
   if (action === 'list') {
     const res = await col.where({ isActive: true }).get();
-    return { ok: true, ponds: res.data };
+    const ponds = (res.data || []).map(pond => {
+      const fallback = INITIAL_PONDS.find(p => p._id === pond._id || p.name === pond.name);
+      if (!fallback) return pond;
+      const merged = { ...pond };
+      if (!merged.address && fallback.address) merged.address = fallback.address;
+      if (merged.latitude === undefined || merged.latitude === null || merged.longitude === undefined || merged.longitude === null) {
+        merged.latitude = fallback.latitude;
+        merged.longitude = fallback.longitude;
+        if (!merged.geofenceRadius) merged.geofenceRadius = fallback.geofenceRadius || 2000;
+      }
+      return merged;
+    });
+    return { ok: true, ponds };
   }
 
   // 管理员鉴权
@@ -100,7 +112,7 @@ exports.main = async (event) => {
     if (data?.pondRules !== undefined) patch.pondRules = String(data.pondRules).trim();
     if (data?.latitude !== undefined) patch.latitude = Number(data.latitude);
     if (data?.longitude !== undefined) patch.longitude = Number(data.longitude);
-    if (data?.geofenceRadius !== undefined) patch.geofenceRadius = Math.max(100, Number(data.geofenceRadius) || 800);
+    if (data?.geofenceRadius !== undefined) patch.geofenceRadius = Math.max(100, Number(data.geofenceRadius) || 2000);
     if (Array.isArray(data?.fishTypes)) patch.fishTypes = data.fishTypes;
     if (Array.isArray(data?.packages)) patch.packages = data.packages.map(normalizePackage);
 
@@ -118,7 +130,7 @@ exports.main = async (event) => {
     const patch = {
       latitude: lat,
       longitude: lng,
-      geofenceRadius: Math.max(100, Number(event.geofenceRadius) || 800),
+      geofenceRadius: Math.max(100, Number(event.geofenceRadius) || 2000),
       updatedAt: Date.now()
     };
     if (event.address) patch.address = String(event.address).trim();
