@@ -94,14 +94,36 @@ exports.main = async (event) => {
     const patch = { updatedAt: Date.now() };
     if (data?.name !== undefined) patch.name = String(data.name).trim();
     if (data?.district !== undefined) patch.district = String(data.district).trim();
+    if (data?.address !== undefined) patch.address = String(data.address).trim();
     if (data?.openHours !== undefined) patch.openHours = String(data.openHours).trim();
     if (data?.phone !== undefined) patch.phone = String(data.phone).trim();
     if (data?.pondRules !== undefined) patch.pondRules = String(data.pondRules).trim();
+    if (data?.latitude !== undefined) patch.latitude = Number(data.latitude);
+    if (data?.longitude !== undefined) patch.longitude = Number(data.longitude);
+    if (data?.geofenceRadius !== undefined) patch.geofenceRadius = Math.max(100, Number(data.geofenceRadius) || 800);
     if (Array.isArray(data?.fishTypes)) patch.fishTypes = data.fishTypes;
     if (Array.isArray(data?.packages)) patch.packages = data.packages.map(normalizePackage);
 
     await col.doc(pondId).update({ data: patch });
     return { ok: true };
+  }
+
+  if (action === 'updateLocation') {
+    if (!pondId) return { ok: false, message: '缺少钓场 ID' };
+    const lat = Number(event.latitude);
+    const lng = Number(event.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return { ok: false, message: '无效的经纬度坐标' };
+    }
+    const patch = {
+      latitude: lat,
+      longitude: lng,
+      geofenceRadius: Math.max(100, Number(event.geofenceRadius) || 800),
+      updatedAt: Date.now()
+    };
+    if (event.address) patch.address = String(event.address).trim();
+    await col.doc(pondId).update({ data: patch });
+    return { ok: true, ...patch };
   }
 
   if (action === 'addPackage') {

@@ -473,6 +473,50 @@ Page({
     wx.makePhoneCall({ phoneNumber: String(phone) });
   },
 
+  handlePinPondLocation(e) {
+    const pondId = e.currentTarget.dataset.pondid;
+    const pond = this.data.ponds.find(p => p._id === pondId);
+    if (!pond) return;
+    wx.chooseLocation({
+      latitude: pond.latitude || undefined,
+      longitude: pond.longitude || undefined,
+      success: loc => {
+        wx.showActionSheet({
+          itemList: ['围栏半径 500 米（严格）', '围栏半径 800 米（推荐）', '围栏半径 1000 米', '围栏半径 1500 米（宽松）'],
+          success: async pick => {
+            const radii = [500, 800, 1000, 1500];
+            const geofenceRadius = radii[pick.tapIndex] || 800;
+            const res = await callCloud(
+              'pondService',
+              {
+                action: 'updateLocation',
+                pondId,
+                latitude: loc.latitude,
+                longitude: loc.longitude,
+                address: loc.address || loc.name || pond.address,
+                geofenceRadius
+              },
+              { loadingText: '保存钓场定位...' }
+            );
+            if (res && res.ok) {
+              wx.showToast({ title: `已标定坐标（${geofenceRadius}米围栏）`, icon: 'none', duration: 2400 });
+              this.loadData(true);
+            }
+          }
+        });
+      },
+      fail: err => {
+        const msg = String((err && err.errMsg) || '');
+        if (msg.includes('cancel')) return;
+        wx.showModal({
+          title: '无法打开地图选点',
+          content: '请先授权微信定位权限；如提示无 chooseLocation 权限，请在微信公众平台「开发管理 → 接口设置」开通。',
+          showCancel: false
+        });
+      }
+    });
+  },
+
   syncDefaultPonds() {
     wx.showModal({
       title: '同步最新内置钓场库？',

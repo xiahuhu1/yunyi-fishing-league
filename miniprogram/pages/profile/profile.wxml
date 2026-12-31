@@ -40,14 +40,26 @@
       <view class="card-body">
         <view class="row-between" style="margin-bottom: 14rpx; gap: 10rpx; align-items: flex-start;">
           <view style="flex: 1;">
-            <view class="section-title">{{item.name}}</view>
+            <view class="row-center" style="gap: 8rpx; flex-wrap: wrap;">
+              <text class="section-title">{{item.name}}</text>
+              <text wx:if="{{item.latitude && item.longitude}}" class="badge-green">已标定位·{{item.geofenceRadius || 800}}m</text>
+              <text wx:else class="badge-rose">未标定位</text>
+            </view>
             <view class="row-center sub-text" style="margin-top: 4rpx; flex-wrap: wrap; gap: 6rpx;">
               <view class="ui-icon ui-icon-sm i-pin-gray"></view>
               <text>{{item.district}} · 营业 {{item.openHours}}</text>
               <text wx:if="{{item.phone}}" class="pond-phone" data-phone="{{item.phone}}" bindtap="callPondPhone">📞 {{item.phone}}</text>
             </view>
           </view>
-          <view class="row-center" style="gap: 10rpx; flex-shrink: 0;">
+          <view class="row-center" style="gap: 8rpx; flex-shrink: 0;">
+            <view
+              wx:if="{{isAdmin}}"
+              class="pond-notice-btn"
+              data-pondid="{{item._id}}"
+              bindtap="handlePinPondLocation"
+            >
+              标定位
+            </view>
             <view
               wx:if="{{item.pondRules || isAdmin}}"
               class="pond-notice-btn"
@@ -56,7 +68,7 @@
             >
               公告
             </view>
-            <view wx:if="{{isAdmin}}" class="btn-outline" style="padding: 10rpx 18rpx; font-size: 22rpx;" data-pondid="{{item._id}}" bindtap="openPkgModal">添加套餐</view>
+            <view wx:if="{{isAdmin}}" class="btn-outline" style="padding: 10rpx 16rpx; font-size: 22rpx;" data-pondid="{{item._id}}" bindtap="openPkgModal">加套餐</view>
           </view>
         </view>
 

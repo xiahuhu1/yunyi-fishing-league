@@ -941,6 +941,67 @@ function buildMatchReport(match) {
 }
 
 /**
+ * 计算两个 GCJ-02 经纬度坐标之间的球面直线距离（米）
+ */
+function calculateDistanceMeters(lat1, lng1, lat2, lng2) {
+  const toRad = deg => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
+}
+
+/**
+ * 严格黑坑电子围栏校验（防被窝云开钓）
+ */
+function verifyPondGeofence({ pond, userLat, userLng, defaultRadiusMeters = 800 }) {
+  if (!pond) {
+    return { ok: false, message: '未找到对应黑坑钓场' };
+  }
+  const pondLat = Number(pond.latitude);
+  const pondLng = Number(pond.longitude);
+  if (!Number.isFinite(pondLat) || !Number.isFinite(pondLng) || (pondLat === 0 && pondLng === 0)) {
+    return {
+      ok: false,
+      unpinned: true,
+      message: `「${pond.name}」尚未标定 GPS 坐标，请管理员先在「档案 → 黑坑钓场」点击「标定位」完成定位设置`
+    };
+  }
+
+  const uLat = Number(userLat);
+  const uLng = Number(userLng);
+  if (!Number.isFinite(uLat) || !Number.isFinite(uLng) || (uLat === 0 && uLng === 0)) {
+    return {
+      ok: false,
+      message: '未获取到您的实时定位，请授权微信定位权限后再开机签到'
+    };
+  }
+
+  const radiusMeters = Math.max(100, Number(pond.geofenceRadius) || defaultRadiusMeters);
+  const distanceMeters = calculateDistanceMeters(uLat, uLng, pondLat, pondLng);
+  if (distanceMeters > radiusMeters) {
+    const distText =
+      distanceMeters >= 1000 ? `${(distanceMeters / 1000).toFixed(1)} 公里` : `${distanceMeters} 米`;
+    return {
+      ok: false,
+      distanceMeters,
+      radiusMeters,
+      message: `您当前距离「${pond.name}」约 ${distText}（需在 ${radiusMeters} 米内），请到达黑坑现场后再开机签到！`
+    };
+  }
+
+  return {
+    ok: true,
+    distanceMeters,
+    radiusMeters
+  };
+}
+
+/**
  * 权限校验工具（供云函数服务端使用）
  */
 function assertPermission({ user, action, targetPlayerId }) {
@@ -993,5 +1054,7 @@ module.exports = {
   createNextSeasonConfig,
   buildLeaderboardReport,
   buildMatchReport,
+  calculateDistanceMeters,
+  verifyPondGeofence,
   assertPermission
 };

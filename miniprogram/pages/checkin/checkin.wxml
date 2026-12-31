@@ -25,6 +25,7 @@
                 <text wx:if="{{item.settled}}" class="badge-green">已入榜 {{item.reportedWeight}}斤</text>
                 <text wx:elif="{{item.status === 'fishing'}}" class="badge-green">作钓中</text>
                 <text wx:else class="badge-blue">已报 {{item.reportedWeight}}斤{{item.reportedFishCount ? ('/' + item.reportedFishCount + '尾') : ''}}</text>
+                <text wx:if="{{item.checkinDistanceMeters !== undefined && item.checkinDistanceMeters !== null}}" class="badge-green">距坑{{item.checkinDistanceMeters}}m</text>
                 <text wx:if="{{item.weightPerHour !== null}}" class="badge-blue">{{item.weightPerHour}}斤/时</text>
               </view>
               <view class="sub-text ellipsis" style="margin-top: 4rpx;">

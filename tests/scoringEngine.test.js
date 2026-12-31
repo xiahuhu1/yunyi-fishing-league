@@ -18,6 +18,8 @@ const {
   buildMatchReport,
   buildRuleClauses,
   normalizeRule,
+  calculateDistanceMeters,
+  verifyPondGeofence,
   assertPermission
 } = require('../shared/scoringEngine');
 const { INITIAL_PLAYERS, INITIAL_SEASON, INITIAL_PONDS } = require('../shared/defaults');
@@ -560,4 +562,30 @@ test('15. 同日跨坑聚合 + 单人同日两场（取时均重最高参与排�
   const report = buildMatchReport(computedMatches[0]);
   assert.match(report, /按时均重排名/);
   assert.match(report, /15斤\/时/);
+});
+
+test('16. 严格 GPS 电子围栏防作弊校验（围栏内放行、异地被窝拦截、未标定拦截）', () => {
+  const pond = {
+    name: '杭州天天笑垂钓基地',
+    latitude: 30.1812,
+    longitude: 120.0825,
+    geofenceRadius: 800
+  };
+
+  const okRes = verifyPondGeofence({ pond, userLat: 30.1822, userLng: 120.0825 });
+  assert.equal(okRes.ok, true);
+  assert.ok(okRes.distanceMeters < 200);
+
+  const farRes = verifyPondGeofence({ pond, userLat: 30.2812, userLng: 120.1525 });
+  assert.equal(farRes.ok, false);
+  assert.ok(farRes.distanceMeters > 10000);
+  assert.match(farRes.message, /公里/);
+
+  const unpinnedRes = verifyPondGeofence({ pond: { name: '新钓场' }, userLat: 30.18, userLng: 120.08 });
+  assert.equal(unpinnedRes.ok, false);
+  assert.equal(unpinnedRes.unpinned, true);
+
+  const noLocRes = verifyPondGeofence({ pond, userLat: null, userLng: null });
+  assert.equal(noLocRes.ok, false);
+  assert.equal(calculateDistanceMeters(30.1812, 120.0825, 30.1812, 120.0825), 0);
 });

@@ -239,20 +239,74 @@ Page({
     this.setData({ selectedPkgIndex: idx, currentPkg: pkg });
   },
 
+  getRealtimeLocation() {
+    return new Promise((resolve, reject) => {
+      wx.getLocation({
+        type: 'gcj02',
+        isHighAccuracy: true,
+        success: res => resolve(res),
+        fail: err => reject(err)
+      });
+    });
+  },
+
   async handleStartFishing() {
     if (!this.ensureBound()) return;
     if (!this.data.currentPond || !this.data.currentPkg) {
       wx.showToast({ title: '请先选择钓场与套餐', icon: 'none' });
       return;
     }
+
+    wx.showLoading({ title: '正在核验水边定位...', mask: true });
+    let loc;
+    try {
+      loc = await this.getRealtimeLocation();
+    } catch (err) {
+      wx.hideLoading();
+      const msg = String((err && err.errMsg) || '');
+      if (msg.includes('auth deny') || msg.includes('authorize')) {
+        wx.showModal({
+          title: '需要开启定位权限',
+          content: '开机签到需核验您已到达黑坑钓场现场（防异地作弊），请在设置中允许使用位置信息。',
+          confirmText: '去开启',
+          success: m => {
+            if (m.confirm) wx.openSetting();
+          }
+        });
+      } else {
+        wx.showModal({
+          title: '获取实时定位失败',
+          content: '请确保手机已开启定位服务（GPS）后再试。若体验版提示无定位接口权限，请在微信公众平台「开发管理 → 接口设置」开通 getLocation。',
+          showCancel: false
+        });
+      }
+      return;
+    }
+    wx.hideLoading();
+
     const res = await callCloud(
       'checkinService',
-      { action: 'startFishing', pondId: this.data.currentPond._id, packageId: this.data.currentPkg.id },
-      { loadingText: '正在开机签到...' }
+      {
+        action: 'startFishing',
+        pondId: this.data.currentPond._id,
+        packageId: this.data.currentPkg.id,
+        userLat: loc.latitude,
+        userLng: loc.longitude
+      },
+      { loadingText: '核验围栏并开机...', silent: true }
     );
     if (res && res.ok) {
-      wx.showToast({ title: '开机成功！祝今日爆护上岸', icon: 'none' });
-      this.loadData();
+      const distTip = res.distanceMeters !== undefined ? `（距坑 ${res.distanceMeters}米）` : '';
+      wx.showToast({ title: `定位核验通过${distTip}！祝今日爆护上岸`, icon: 'none', duration: 2400 });
+      this.loadData(true);
+    } else if (res && res.geofenceBlocked) {
+      wx.showModal({
+        title: res.unpinned ? '钓场尚未标定坐标' : '未到达黑坑现场',
+        content: res.message,
+        showCancel: false
+      });
+    } else if (res && res.message) {
+      wx.showToast({ title: res.message, icon: 'none', duration: 2600 });
     }
   },
 

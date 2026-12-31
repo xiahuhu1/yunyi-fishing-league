@@ -6,7 +6,8 @@ const {
   aggregateDailySessions,
   replaySeason,
   computeCareerStats,
-  normalizeRule
+  normalizeRule,
+  verifyPondGeofence
 } = require('./scoringEngine');
 
 /**
@@ -219,7 +220,7 @@ exports.main = async (event) => {
   const playerRes = await db.collection('players').doc(user.playerId).get();
   const player = playerRes.data;
 
-  // ========== 模块 A：正常出勤开钓（算积分赛） ==========
+  // ========== 模块 A：正常出勤开钓（算积分赛 · 严格 GPS 电子围栏防作弊） ==========
   if (action === 'startFishing') {
     const activeRes = await col.where({ playerId: user.playerId, status: 'fishing' }).get();
     if (activeRes.data.some(d => d.docType !== 'bet' && d.docType !== 'room')) {
@@ -229,6 +230,23 @@ exports.main = async (event) => {
     const pond = pondRes.data;
     const pkg = (pond.packages || []).find(k => k.id === packageId) || (pond.packages || [])[0];
     if (!pkg) return { ok: false, message: '所选钓场暂无有效套餐' };
+
+    // 严格校验 GPS 定位距离（防被窝云开钓）
+    const geoCheck = verifyPondGeofence({
+      pond,
+      userLat: event.userLat,
+      userLng: event.userLng,
+      defaultRadiusMeters: 800
+    });
+    if (!geoCheck.ok) {
+      return {
+        ok: false,
+        geofenceBlocked: true,
+        unpinned: Boolean(geoCheck.unpinned),
+        distanceMeters: geoCheck.distanceMeters,
+        message: geoCheck.message
+      };
+    }
 
     const sessionDoc = {
       docType: 'session',
@@ -247,6 +265,11 @@ exports.main = async (event) => {
       fee: pkg.fee,
       tiersText: pkg.tiersText || '',
       pkgSnapshot: pkg,
+      checkinDistanceMeters: geoCheck.distanceMeters,
+      checkinLocation: {
+        latitude: Number(event.userLat),
+        longitude: Number(event.userLng)
+      },
       startTime: Date.now(),
       endTime: null,
       status: 'fishing',
@@ -257,7 +280,7 @@ exports.main = async (event) => {
       createdAt: Date.now()
     };
     const addRes = await col.add({ data: sessionDoc });
-    return { ok: true, session: { _id: addRes._id, ...sessionDoc } };
+    return { ok: true, distanceMeters: geoCheck.distanceMeters, session: { _id: addRes._id, ...sessionDoc } };
   }
 
   if (action === 'selfReport') {
