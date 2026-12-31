@@ -241,15 +241,15 @@ exports.main = async (event) => {
             ...pond,
             latitude: defaultPond ? defaultPond.latitude : undefined,
             longitude: defaultPond ? defaultPond.longitude : undefined,
-            geofenceRadius: pond.geofenceRadius || (defaultPond && defaultPond.geofenceRadius) || 1000
+            geofenceRadius: pond.geofenceRadius || (defaultPond && defaultPond.geofenceRadius) || 2000
           };
 
-    // 严格校验 GPS 定位距离（防被窝云开钓）
+    // 严格校验模糊 GPS 定位距离（默认 2000m 围栏，适配 getFuzzyLocation 精度，防被窝云开钓）
     const geoCheck = verifyPondGeofence({
       pond: pondForGeo,
       userLat: event.userLat,
       userLng: event.userLng,
-      defaultRadiusMeters: 1000
+      defaultRadiusMeters: 2000
     });
     if (!geoCheck.ok) {
       return {

@@ -482,10 +482,10 @@ Page({
       longitude: pond.longitude || undefined,
       success: loc => {
         wx.showActionSheet({
-          itemList: ['围栏半径 500 米（严格）', '围栏半径 800 米（推荐）', '围栏半径 1000 米', '围栏半径 1500 米（宽松）'],
+          itemList: ['围栏半径 1500 米（较严）', '围栏半径 2000 米（推荐·适配模糊定位）', '围栏半径 3000 米（宽松）'],
           success: async pick => {
-            const radii = [500, 800, 1000, 1500];
-            const geofenceRadius = radii[pick.tapIndex] || 800;
+            const radii = [1500, 2000, 3000];
+            const geofenceRadius = radii[pick.tapIndex] || 2000;
             const res = await callCloud(
               'pondService',
               {

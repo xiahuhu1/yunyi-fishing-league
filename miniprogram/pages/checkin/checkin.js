@@ -241,9 +241,8 @@ Page({
 
   getRealtimeLocation() {
     return new Promise((resolve, reject) => {
-      wx.getLocation({
+      wx.getFuzzyLocation({
         type: 'gcj02',
-        isHighAccuracy: true,
         success: res => resolve(res),
         fail: err => reject(err)
       });
@@ -267,7 +266,7 @@ Page({
       if (msg.includes('auth deny') || msg.includes('authorize')) {
         wx.showModal({
           title: '需要开启定位权限',
-          content: '开机签到需核验您已到达黑坑钓场现场（防异地作弊），请在设置中允许使用位置信息。',
+          content: '开机签到需核验您已到达黑坑钓场附近（防异地作弊），请在设置中允许使用位置信息。',
           confirmText: '去开启',
           success: m => {
             if (m.confirm) wx.openSetting();
@@ -276,7 +275,7 @@ Page({
       } else {
         wx.showModal({
           title: '获取实时定位失败',
-          content: '请确保手机已开启定位服务（GPS）后再试。若体验版提示无定位接口权限，请在微信公众平台「开发管理 → 接口设置」开通 getLocation。',
+          content: '请确保手机已开启定位服务后再试；若提示无定位接口权限，请确认微信公众平台已通过 wx.getFuzzyLocation 审核。',
           showCancel: false
         });
       }
