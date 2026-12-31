@@ -89,7 +89,7 @@
     <!-- 3. 我的生涯数据统计（8 项核心指标） -->
     <view class="card">
       <view class="card-header">
-        <text class="section-title">我的生涯垂钓数据</text>
+        <text class="section-title">生涯数据</text>
         <text class="sub-text">跨赛季永久累计</text>
       </view>
       <view class="card-body">
@@ -133,7 +133,7 @@
     <!-- 4. 我的黑坑收支盈亏账本 -->
     <view class="card">
       <view class="card-header">
-        <text class="section-title">我的黑坑收支账本</text>
+        <text class="section-title">收支账本</text>
         <text class="ledger-big" style="color: {{myStats.totalProfit >= 0 ? '#059669' : '#e11d48'}};">{{myStats.profitText}}</text>
       </view>
       <view class="card-body">
@@ -159,7 +159,7 @@
     <!-- 5. 我的常去黑坑战绩统计 -->
     <view wx:if="{{pondStats.length > 0}}" class="card">
       <view class="card-header">
-        <text class="section-title">我的常去钓场战绩</text>
+        <text class="section-title">常去钓场</text>
         <text class="sub-text">按出勤次数排序</text>
       </view>
       <view class="card-body">
@@ -183,7 +183,7 @@
     <!-- 6. 我的近期战绩 -->
     <view class="card">
       <view class="card-header">
-        <text class="section-title">我的近期战绩</text>
+        <text class="section-title">近期战绩</text>
         <text class="sub-text">最近 {{recentMatches.length}} 场</text>
       </view>
       <view class="card-body">
