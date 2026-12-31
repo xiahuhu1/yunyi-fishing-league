@@ -102,16 +102,19 @@ Page({
     });
   },
 
-  async loadData() {
-    await app.refreshAuth();
-    const user = app.globalData.user || {};
-    const players = app.globalData.players || [];
-    const me = players.find(p => p._id === user.playerId);
+  onPullDownRefresh() {
+    this.loadData().finally(() => wx.stopPullDownRefresh());
+  },
 
-    const [checkinRes, pondRes] = await Promise.all([
+  async loadData() {
+    const [, checkinRes, pondRes] = await Promise.all([
+      app.refreshAuth(),
       callCloud('checkinService', { action: 'listToday' }, { silent: true }).catch(() => null),
       callCloud('pondService', { action: 'list' }, { silent: true }).catch(() => null)
     ]);
+    const user = app.globalData.user || {};
+    const players = app.globalData.players || [];
+    const me = players.find(p => p._id === user.playerId);
 
     const ponds = (pondRes && pondRes.ponds) || [];
     const pondIdx = Math.min(this.data.selectedPondIndex, Math.max(0, ponds.length - 1));
@@ -294,32 +297,56 @@ Page({
       return;
     }
 
+    const fishCountNum = parseInt(this.data.reportFishCount, 10) || 0;
     const res = await callCloud(
       'checkinService',
       {
         action: 'selfReport',
         weight: w,
-        fishCount: parseInt(this.data.reportFishCount, 10) || 0,
+        fishCount: fishCountNum,
         receiptFileId: this.data.reportReceiptFileId
       },
       { loadingText: '提交本人成绩...' }
     );
     if (res && res.ok) {
       this.closeSelfReport();
+      // 立即乐观更新本地状态，零延迟切换为「已入积分榜」或「已报重」
+      const targetId = this.data.reportTargetId;
+      const now = Date.now();
+      const updatedSessions = this.decorateSessions(
+        this.data.sessions.map(s =>
+          s._id === targetId
+            ? {
+                ...s,
+                status: 'reported',
+                settled: Boolean(res.autoSettled),
+                endTime: s.endTime || now,
+                reportedWeight: w,
+                reportedFishCount: fishCountNum
+              }
+            : s
+        )
+      );
+      this.setData({
+        sessions: updatedSessions,
+        activeCount: updatedSessions.filter(s => s.status === 'fishing').length,
+        myActiveFishing: updatedSessions.some(s => s.playerId === this.data.myPlayerId && s.status === 'fishing')
+      });
+      // 同时后台静默拉取云端最新数据确保完全一致
+      this.loadData();
+
       if (res.autoSettled) {
         wx.showModal({
           title: '单人出勤已自动入榜！',
-          content: '积分（保底1分 + 上岸分）、总重量、总尾数与出勤日历已自动更新。',
+          content: '积分（保底分 + 上岸分）、总重量、总尾数与出勤日历已自动更新。',
           confirmText: '去看积分榜',
           cancelText: '留在当前页',
           success: m => {
             if (m.confirm) wx.switchTab({ url: '/pages/leaderboard/leaderboard' });
-            else this.loadData();
           }
         });
       } else {
         wx.showToast({ title: '已报重！全员报完点「结算今日积分赛」即可入榜', icon: 'none', duration: 2500 });
-        this.loadData();
       }
     }
   },
@@ -327,6 +354,9 @@ Page({
   async handleSettleTodayLeague() {
     const res = await callCloud('checkinService', { action: 'settleTodayLeague' }, { loadingText: '正在结算今日积分赛...' });
     if (res && res.ok) {
+      const updatedSessions = this.data.sessions.map(s => ({ ...s, settled: true }));
+      this.setData({ sessions: updatedSessions, canSettleMulti: false, unsettledCount: 0 });
+      this.loadData();
       wx.showModal({
         title: '今日积分赛已结算入榜！',
         content: '全员动态名次分、上岸分、斩马分与盈亏账本已自动更新。',
@@ -334,7 +364,6 @@ Page({
         cancelText: '留在当前页',
         success: m => {
           if (m.confirm) wx.switchTab({ url: '/pages/leaderboard/leaderboard' });
-          else this.loadData();
         }
       });
     }

@@ -279,3 +279,36 @@
   font-size: 26rpx;
   margin-bottom: 16rpx;
 }
+
+.mine-action-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.mine-action-col {
+  flex: 1;
+}
+
+.mine-act-btn {
+  height: 80rpx;
+  border-radius: 20rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.mine-act-outline {
+  background: #ffffff;
+  color: #2563eb;
+  border: 1.5rpx solid #93c5fd;
+}
+
+.mine-act-primary {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  box-shadow: 0 6rpx 16rpx rgba(37, 99, 235, 0.22);
+}

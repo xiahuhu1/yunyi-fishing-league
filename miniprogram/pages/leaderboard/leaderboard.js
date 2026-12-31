@@ -43,20 +43,20 @@ Page({
   },
 
   async loadData() {
-    await app.refreshAuth();
-    const user = app.globalData.user;
-    const isAdmin = Boolean(user && user.role === 'admin');
-
     let seasonRes = null;
     let checkinRes = null;
     try {
-      [seasonRes, checkinRes] = await Promise.all([
+      [, seasonRes, checkinRes] = await Promise.all([
+        app.refreshAuth(),
         callCloud('seasonService', { action: 'current' }, { silent: true }).catch(() => null),
         callCloud('checkinService', { action: 'listToday' }, { silent: true }).catch(() => null)
       ]);
     } catch (_) {
       // 兜底进入初始化引导
     }
+
+    const user = app.globalData.user;
+    const isAdmin = Boolean(user && user.role === 'admin');
 
     const sessions = (checkinRes && checkinRes.sessions) || [];
     const fishing = sessions.filter(s => s.status === 'fishing');

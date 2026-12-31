@@ -42,15 +42,14 @@ Page({
   },
 
   async loadData() {
-    await app.refreshAuth();
-    const user = app.globalData.user || {};
-    const isAdmin = user.role === 'admin';
-
-    const [playerRes, seasonRes, matchRes] = await Promise.all([
+    const [, playerRes, seasonRes, matchRes] = await Promise.all([
+      app.refreshAuth(),
       callCloud('playerService', { action: 'list' }, { silent: true }).catch(() => null),
       callCloud('seasonService', { action: 'current' }, { silent: true }).catch(() => null),
       callCloud('matchService', { action: 'list' }, { silent: true }).catch(() => null)
     ]);
+    const user = app.globalData.user || {};
+    const isAdmin = user.role === 'admin';
 
     const players = (playerRes && playerRes.players) || [];
     const playerNames = players.map(p => p.name);

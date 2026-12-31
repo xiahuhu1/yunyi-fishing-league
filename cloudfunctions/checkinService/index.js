@@ -1,7 +1,7 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
-const { evaluateShangAn, replaySeason, computeCareerStats } = require('./scoringEngine');
+const { evaluateShangAn, replaySeason, computeCareerStats, normalizeRule } = require('./scoringEngine');
 
 /**
  * 1) 正常出勤开钓（算 2027 积分赛：单人报重直通入榜，多人报完一键结算）
@@ -70,15 +70,17 @@ exports.main = async (event) => {
 
     const playersRes = await db.collection('players').where({ isActive: true }).limit(100).get();
     const seasonMatchesRes = await db.collection('matches').where({ seasonId: season._id }).limit(1000).get();
+    const activeRule = normalizeRule(season.scoringRule);
     const { standings, computedMatches } = replaySeason({
       players: playersRes.data,
       startTiers: season.startTiers || {},
-      matches: seasonMatchesRes.data
+      matches: seasonMatchesRes.data,
+      rule: activeRule
     });
 
     for (const m of computedMatches) {
       await db.collection('matches').doc(m._id).update({
-        data: { entries: m.entries, updatedAt: Date.now() }
+        data: { entries: m.entries, ruleId: activeRule.id, ruleName: activeRule.name, updatedAt: Date.now() }
       });
     }
     await db.collection('seasons').doc(season._id).update({
@@ -185,6 +187,7 @@ exports.main = async (event) => {
       playerName: player.name,
       avatarText: player.avatarText || player.name.slice(-1),
       avatarColor: player.avatarColor || '#2563eb',
+      avatarUrl: player.avatarUrl || '',
       pondId: pond._id,
       pondName: pond.name,
       packageId: pkg.id,

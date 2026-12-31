@@ -1,3 +1,4 @@
 {
-  "navigationBarTitleText": "开钓中 · 实时计时"
+  "navigationBarTitleText": "开钓中 · 实时计时",
+  "enablePullDownRefresh": true
 }

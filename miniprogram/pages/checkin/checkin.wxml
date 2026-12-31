@@ -17,7 +17,8 @@
       <view wx:for="{{sessions}}" wx:key="_id" class="session-item {{item.status === 'fishing' ? 'session-active' : ''}}">
         <view class="row-between" style="gap: 14rpx;">
           <view class="row-center" style="gap: 14rpx; flex: 1; min-width: 0;">
-            <view class="avatar-circle" style="width: 58rpx; height: 58rpx; font-size: 24rpx; background: {{item.avatarColor}};">{{item.avatarText}}</view>
+            <image wx:if="{{item.avatarUrl}}" class="avatar-circle" style="width: 58rpx; height: 58rpx;" src="{{item.avatarUrl}}" mode="aspectFill" />
+            <view wx:else class="avatar-circle" style="width: 58rpx; height: 58rpx; font-size: 24rpx; background: {{item.avatarColor}};">{{item.avatarText}}</view>
             <view style="flex: 1; min-width: 0;">
               <view class="row-center" style="gap: 8rpx; flex-wrap: wrap;">
                 <text style="font-size: 26rpx; font-weight: 700;">{{item.playerName}}</text>

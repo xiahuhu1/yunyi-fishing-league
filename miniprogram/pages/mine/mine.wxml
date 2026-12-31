@@ -214,14 +214,14 @@
     <!-- 7. 账号与快捷设置 -->
     <view class="card">
       <view class="card-body">
-        <view class="row-between" style="gap: 12rpx;">
-          <picker mode="selector" range="{{playerNames}}" value="{{myPlayerIndex}}" bindchange="onSwitchBindPlayer" style="flex: 1;">
-            <view class="btn-outline" style="text-align: center;">切换绑定选手</view>
+        <view class="mine-action-row">
+          <picker mode="selector" range="{{playerNames}}" value="{{myPlayerIndex}}" bindchange="onSwitchBindPlayer" class="mine-action-col">
+            <view class="mine-act-btn mine-act-outline">切换绑定选手</view>
           </picker>
-          <view wx:if="{{!isAdmin}}" class="btn-outline" style="flex: 1; text-align: center;" bindtap="handleClaimAdmin">
+          <view wx:if="{{!isAdmin}}" class="mine-action-col mine-act-btn mine-act-outline" bindtap="handleClaimAdmin">
             管理员验证
           </view>
-          <view wx:else class="btn-primary" style="flex: 1; text-align: center;" bindtap="goRecord">
+          <view wx:else class="mine-action-col mine-act-btn mine-act-primary" bindtap="goRecord">
             登记一场比赛
           </view>
         </view>
