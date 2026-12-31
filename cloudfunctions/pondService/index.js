@@ -18,13 +18,20 @@ exports.main = async (event) => {
       const fallback = INITIAL_PONDS.find(p => p._id === pond._id || p.name === pond.name);
       if (!fallback) return pond;
       const merged = { ...pond };
-      if (!merged.address && fallback.address) merged.address = fallback.address;
+      if ((!merged.address || String(merged.address).startsWith('高德导航')) && fallback.address) {
+        merged.address = fallback.address;
+      }
       if (merged.latitude === undefined || merged.latitude === null || merged.longitude === undefined || merged.longitude === null) {
         merged.latitude = fallback.latitude;
         merged.longitude = fallback.longitude;
         if (!merged.geofenceRadius) merged.geofenceRadius = fallback.geofenceRadius || 2000;
       }
       return merged;
+    });
+    ponds.sort((a, b) => {
+      const aTop = a._id === 'pond_tiantianxiao' || String(a.name || '').includes('天天笑') ? 0 : 1;
+      const bTop = b._id === 'pond_tiantianxiao' || String(b.name || '').includes('天天笑') ? 0 : 1;
+      return aTop - bTop;
     });
     return { ok: true, ponds };
   }

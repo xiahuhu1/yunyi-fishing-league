@@ -175,12 +175,18 @@ Page({
       };
     });
 
+    const ponds = [...((pondRes && pondRes.ponds) || [])].sort((a, b) => {
+      const aTop = a._id === 'pond_tiantianxiao' || String(a.name || '').includes('天天笑') ? 0 : 1;
+      const bTop = b._id === 'pond_tiantianxiao' || String(b.name || '').includes('天天笑') ? 0 : 1;
+      return aTop - bTop;
+    });
+
     const viewPatch = {
       isAdmin: user.role === 'admin',
       isSuperAdmin: Boolean(user.isSuperAdmin),
       myPlayerId: user.playerId || '',
       myPlayerName: me ? me.name : '未绑定（点击下方选手绑定）',
-      ponds: (pondRes && pondRes.ponds) || [],
+      ponds,
       players,
       playerNames,
       allMatches,

@@ -38,34 +38,36 @@
 
     <view wx:for="{{ponds}}" wx:key="_id" class="card">
       <view class="card-body">
-        <view class="row-between" style="margin-bottom: 14rpx; gap: 10rpx; align-items: flex-start;">
-          <view style="flex: 1; min-width: 0;">
-            <text class="section-title">{{item.name}}</text>
-            <view class="row-center sub-text" style="margin-top: 6rpx; gap: 6rpx; align-items: flex-start;">
-              <view class="ui-icon ui-icon-sm i-pin-gray" style="margin-top: 4rpx; flex-shrink: 0;"></view>
-              <text style="flex: 1; line-height: 1.45;">{{item.address || item.district}}</text>
-            </view>
-            <view class="row-center sub-text" style="margin-top: 4rpx; flex-wrap: wrap; gap: 12rpx;">
-              <text>营业 {{item.openHours}}</text>
-              <text wx:if="{{item.phone}}" class="pond-phone" data-phone="{{item.phone}}" bindtap="callPondPhone">电话 {{item.phone}}</text>
-              <text
+        <view style="margin-bottom: 14rpx;">
+          <view class="row-between" style="gap: 10rpx;">
+            <text class="section-title" style="flex: 1; min-width: 0;">{{item.name}}</text>
+            <view class="row-center" style="gap: 8rpx; flex-shrink: 0;">
+              <view
                 wx:if="{{isAdmin}}"
-                style="color: #2563eb; font-weight: 600;"
+                class="pond-notice-btn"
                 data-pondid="{{item._id}}"
                 bindtap="handlePinPondLocation"
-              >{{item.latitude && item.longitude ? '微调位置' : '标注位置'}}</text>
+              >
+                定位
+              </view>
+              <view
+                wx:if="{{item.pondRules || isAdmin}}"
+                class="pond-notice-btn"
+                data-pondid="{{item._id}}"
+                bindtap="openPondNoticeModal"
+              >
+                公告
+              </view>
+              <view wx:if="{{isAdmin}}" class="btn-outline" style="padding: 10rpx 16rpx; font-size: 22rpx;" data-pondid="{{item._id}}" bindtap="openPkgModal">加套餐</view>
             </view>
           </view>
-          <view class="row-center" style="gap: 8rpx; flex-shrink: 0;">
-            <view
-              wx:if="{{item.pondRules || isAdmin}}"
-              class="pond-notice-btn"
-              data-pondid="{{item._id}}"
-              bindtap="openPondNoticeModal"
-            >
-              公告
-            </view>
-            <view wx:if="{{isAdmin}}" class="btn-outline" style="padding: 10rpx 16rpx; font-size: 22rpx;" data-pondid="{{item._id}}" bindtap="openPkgModal">加套餐</view>
+          <view class="row-center sub-text" style="margin-top: 8rpx; gap: 6rpx; align-items: flex-start;">
+            <view class="ui-icon ui-icon-sm i-pin-gray" style="margin-top: 4rpx; flex-shrink: 0;"></view>
+            <text style="flex: 1; line-height: 1.45;">{{item.address || item.district}}</text>
+          </view>
+          <view class="row-center sub-text" style="margin-top: 4rpx; flex-wrap: wrap; gap: 14rpx;">
+            <text>营业 {{item.openHours}}</text>
+            <text wx:if="{{item.phone}}" class="pond-phone" data-phone="{{item.phone}}" bindtap="callPondPhone">电话 {{item.phone}}</text>
           </view>
         </view>
 
