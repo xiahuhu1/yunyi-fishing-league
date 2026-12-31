@@ -134,9 +134,7 @@
     <view class="card">
       <view class="card-header">
         <text class="section-title">我的黑坑收支账本</text>
-        <text class="ledger-big" style="color: {{myStats.totalProfit >= 0 ? '#059669' : '#e11d48'}};">
-          {{myStats.profitText}}
-        </text>
+        <text class="ledger-big" style="color: {{myStats.totalProfit >= 0 ? '#059669' : '#e11d48'}};">{{myStats.profitText}}</text>
       </view>
       <view class="card-body">
         <view class="ledger-row">
