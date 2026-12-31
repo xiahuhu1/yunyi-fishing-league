@@ -9,10 +9,13 @@
 
 .mine-avatar,
 .mine-avatar-img {
-  width: 96rpx;
-  height: 96rpx;
-  border-radius: 48rpx;
-  border: 4rpx solid rgba(255, 255, 255, 0.85);
+  width: 100rpx;
+  height: 100rpx;
+  border-radius: 50%;
+  border: 4rpx solid rgba(255, 255, 255, 0.88);
+  box-sizing: border-box;
+  overflow: hidden;
+  display: block;
   flex-shrink: 0;
 }
 
@@ -241,7 +244,7 @@
   min-height: 0 !important;
   padding: 0 !important;
   margin: 0 auto !important;
-  border-radius: 68rpx;
+  border-radius: 50%;
   background: transparent !important;
   border: 4rpx solid #bfdbfe;
   overflow: hidden;
@@ -258,9 +261,10 @@
 
 .picker-avatar-img,
 .picker-avatar-fallback {
-  width: 128rpx;
-  height: 128rpx;
-  border-radius: 64rpx;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
 }
 
 .picker-avatar-fallback {

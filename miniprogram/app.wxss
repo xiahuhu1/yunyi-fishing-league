@@ -138,6 +138,8 @@ page {
   width: 72rpx;
   height: 72rpx;
   border-radius: 50%;
+  overflow: hidden;
+  box-sizing: border-box;
   color: #ffffff;
   font-weight: 700;
   font-size: 28rpx;
