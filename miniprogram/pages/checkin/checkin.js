@@ -34,6 +34,21 @@ Page({
   },
 
   timer: null,
+  hasUserPickedPond: false,
+
+  resolveDefaultSelection(ponds) {
+    if (!Array.isArray(ponds) || ponds.length === 0) {
+      return { pondIdx: 0, pkgIdx: 0, currentPond: null, currentPkg: null };
+    }
+    let pondIdx = ponds.findIndex(p => p._id === 'pond_tiantianxiao' || String(p.name || '').includes('天天笑'));
+    if (pondIdx < 0) pondIdx = 0;
+    const currentPond = ponds[pondIdx] || null;
+    const pkgs = (currentPond && currentPond.packages) || [];
+    let pkgIdx = pkgs.findIndex(k => Number(k.durationHours) === 4 || String(k.name || '').includes('4小时'));
+    if (pkgIdx < 0) pkgIdx = 0;
+    const currentPkg = pkgs[pkgIdx] || null;
+    return { pondIdx, pkgIdx, currentPond, currentPkg };
+  },
 
   setTabBarHidden(hidden) {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
@@ -44,8 +59,13 @@ Page({
   onLoad() {
     const cached = loadPageCache('checkin');
     if (cached) {
+      const def = this.resolveDefaultSelection(cached.ponds || []);
       this.setData({
         ...cached,
+        selectedPondIndex: def.pondIdx,
+        selectedPkgIndex: def.pkgIdx,
+        currentPond: def.currentPond,
+        currentPkg: def.currentPkg,
         sessions: this.decorateSessions(cached.sessions || [])
       });
     }
@@ -132,11 +152,23 @@ Page({
     const me = players.find(p => p._id === user.playerId);
 
     const ponds = (pondRes && pondRes.ponds) || [];
-    const pondIdx = Math.min(this.data.selectedPondIndex, Math.max(0, ponds.length - 1));
-    const currentPond = ponds[pondIdx] || null;
-    const pkgs = (currentPond && currentPond.packages) || [];
-    const pkgIdx = Math.min(this.data.selectedPkgIndex, Math.max(0, pkgs.length - 1));
-    const currentPkg = pkgs[pkgIdx] || null;
+    let pondIdx;
+    let pkgIdx;
+    let currentPond;
+    let currentPkg;
+    if (this.hasUserPickedPond) {
+      pondIdx = Math.min(this.data.selectedPondIndex, Math.max(0, ponds.length - 1));
+      currentPond = ponds[pondIdx] || null;
+      const pkgs = (currentPond && currentPond.packages) || [];
+      pkgIdx = Math.min(this.data.selectedPkgIndex, Math.max(0, pkgs.length - 1));
+      currentPkg = pkgs[pkgIdx] || null;
+    } else {
+      const def = this.resolveDefaultSelection(ponds);
+      pondIdx = def.pondIdx;
+      pkgIdx = def.pkgIdx;
+      currentPond = def.currentPond;
+      currentPkg = def.currentPkg;
+    }
 
     const sessions = this.decorateSessions((checkinRes && checkinRes.sessions) || []);
     const activeCount = sessions.filter(s => s.status === 'fishing').length;
@@ -183,17 +215,25 @@ Page({
   },
 
   selectPond(e) {
+    this.hasUserPickedPond = true;
     const idx = Number(e.currentTarget.dataset.index);
     const pond = this.data.ponds[idx];
+    const pkgs = (pond && pond.packages) || [];
+    let defaultPkgIdx = 0;
+    if (String((pond && pond.name) || '').includes('天天笑')) {
+      const fourH = pkgs.findIndex(k => Number(k.durationHours) === 4 || String(k.name || '').includes('4小时'));
+      if (fourH >= 0) defaultPkgIdx = fourH;
+    }
     this.setData({
       selectedPondIndex: idx,
-      selectedPkgIndex: 0,
+      selectedPkgIndex: defaultPkgIdx,
       currentPond: pond,
-      currentPkg: (pond.packages || [])[0] || null
+      currentPkg: pkgs[defaultPkgIdx] || null
     });
   },
 
   selectPkg(e) {
+    this.hasUserPickedPond = true;
     const idx = Number(e.currentTarget.dataset.index);
     const pkg = (this.data.currentPond.packages || [])[idx];
     this.setData({ selectedPkgIndex: idx, currentPkg: pkg });
