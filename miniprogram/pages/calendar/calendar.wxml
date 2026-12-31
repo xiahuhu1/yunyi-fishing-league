@@ -58,9 +58,7 @@
   <view class="card card-blue">
     <view class="card-header">
       <text class="section-title">{{selectedDate}} 出勤详情</text>
-      <text style="font-size: 22rpx; color: #2563eb; font-weight: 600;">
-        {{selectedDayMatches.length > 0 ? ('共 ' + selectedDayMatches.length + ' 场') : '无出勤记录'}}
-      </text>
+      <text style="font-size: 22rpx; color: #2563eb; font-weight: 600;">{{selectedDayMatches.length > 0 ? ('共 ' + selectedDayMatches.length + ' 场') : '无出勤记录'}}</text>
     </view>
     <view class="card-body">
       <view wx:if="{{selectedDayMatches.length === 0}}" class="sub-text" style="text-align:center; padding: 32rpx 0;">
