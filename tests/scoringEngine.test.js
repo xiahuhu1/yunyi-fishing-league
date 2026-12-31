@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  getFishingDateStr,
+  aggregateDailySessions,
   parseTiersText,
   parsePondImportLine,
   calculateReturnAmount,
@@ -13,6 +15,7 @@ const {
   computeFunBadges,
   createNextSeasonConfig,
   buildLeaderboardReport,
+  buildMatchReport,
   buildRuleClauses,
   normalizeRule,
   assertPermission
@@ -413,4 +416,148 @@ test('12. 天天笑垂钓基地（保底斤数+上岸后1元/斤）与杭富钓�
   assert.equal(evaluateShangAn({ weight: 66, fee: 88, pkg: hf5h }).returnAmount, 88);
   assert.equal(evaluateShangAn({ weight: 66, fee: 88, pkg: hf5h }).isShangAn, true);
   assert.equal(calculateShangAnLine(88, hf5h), 66);
+});
+
+test('13. 跨坑不同套餐时长（3h vs 4h）：按时均重量排名，且以下克上斩马分同步按时均重量判定', () => {
+  const stateMap = {
+    p_sudoubao: { name: '速斗豹', currentTier: 0 }, // 低段位：3h 钓 45斤 = 15.00斤/时
+    p_wufuhu: { name: '五福虎', currentTier: 1 },   // 高段位：4h 钓 56斤 = 14.00斤/时（总重更高但时均更低）
+    p_sudouwan: { name: '速斗万', currentTier: 1 }  // 高段位：5h 钓 70斤 = 14.00斤/时（与五福虎时均并列）
+  };
+  const res = scoreMatch(
+    [
+      { playerId: 'p_sudoubao', weight: 45, durationHours: 3, isShangAn: true, pondName: '杭州天天笑' },
+      { playerId: 'p_wufuhu', weight: 56, durationHours: 4, isShangAn: false, pondName: '杭州坑冠' },
+      { playerId: 'p_sudouwan', weight: 70, durationHours: 5, isShangAn: true, pondName: '杭州渔丰' }
+    ],
+    stateMap
+  );
+  const byId = Object.fromEntries(res.map(r => [r.playerId, r]));
+
+  assert.equal(byId.p_sudoubao.rankedByHourly, true);
+  assert.equal(byId.p_sudoubao.weightPerHour, 15);
+  assert.equal(byId.p_wufuhu.weightPerHour, 14);
+  assert.equal(byId.p_sudouwan.weightPerHour, 14);
+
+  // 速斗豹 15斤/时排第1（3分）+ 上岸（2分）+ 斩马（击败两位14斤/时高段位，封顶+2分）= 7分
+  assert.equal(byId.p_sudoubao.rank, 1);
+  assert.equal(byId.p_sudoubao.rankPoints, 3);
+  assert.equal(byId.p_sudoubao.zhanMaPoints, 2);
+  assert.deepEqual(byId.p_sudoubao.zhanMaTargets.sort(), ['五福虎', '速斗万'].sort());
+  assert.equal(byId.p_sudoubao.totalPoints, 7);
+
+  // 五福虎与速斗万同为 14斤/时，并列第2名，各拿 2 分名次分
+  assert.equal(byId.p_wufuhu.rank, 2);
+  assert.equal(byId.p_sudouwan.rank, 2);
+  assert.equal(byId.p_wufuhu.rankPoints, 2);
+  assert.equal(byId.p_sudouwan.rankPoints, 2);
+
+  // H2H 在混合时长场次中也按时均重判胜负与斩马
+  const h2h = computeHeadToHead([{ isMixedDuration: true, entries: res }], 'p_sudoubao', 'p_wufuhu');
+  assert.equal(h2h.aWins, 1);
+  assert.equal(h2h.bWins, 0);
+  assert.equal(h2h.aZhanMaB, 1);
+});
+
+test('14. 垂钓赛日凌晨 04:00 日切：晚上 23:00 开机与次日凌晨 02:00 结束归属同一赛日', () => {
+  const start23 = new Date('2027-05-01T23:00:00+08:00').getTime();
+  const end02 = new Date('2027-05-02T02:00:00+08:00').getTime();
+  const beforeCut = new Date('2027-05-02T03:59:59+08:00').getTime();
+  const afterCut = new Date('2027-05-02T04:00:00+08:00').getTime();
+  const morning07 = new Date('2027-05-02T07:00:00+08:00').getTime();
+
+  assert.equal(getFishingDateStr(start23), '2027-05-01');
+  assert.equal(getFishingDateStr(end02), '2027-05-01');
+  assert.equal(getFishingDateStr(beforeCut), '2027-05-01');
+  assert.equal(getFishingDateStr(afterCut), '2027-05-02');
+  assert.equal(getFishingDateStr(morning07), '2027-05-02');
+});
+
+test('15. 同日跨坑聚合 + 单人同日两场（取时均重最高参与排名，两场渔获与盈亏均计入账本）', () => {
+  const fixedPkg = { returnMode: 'fixed', fixedRate: 2, tiers: [] };
+  const agg = aggregateDailySessions([
+    // 速斗豹上午场：3h 钓 30斤 (10斤/时)，钓费 100，回鱼 60（亏 40，未上岸）
+    {
+      _id: 's1',
+      playerId: 'p_sudoubao',
+      pondId: 'p1',
+      pondName: '杭州天天笑',
+      packageId: 'k1',
+      packageName: '3小时正钓',
+      plannedHours: 3,
+      fee: 100,
+      pkgSnapshot: fixedPkg,
+      reportedWeight: 30,
+      reportedFishCount: 15,
+      startTime: 1000
+    },
+    // 速斗豹下午场：4h 钓 60斤 (15斤/时)，钓费 100，回鱼 120（赚 20，上岸）
+    {
+      _id: 's2',
+      playerId: 'p_sudoubao',
+      pondId: 'p2',
+      pondName: '杭州坑冠',
+      packageId: 'k2',
+      packageName: '4小时正钓',
+      plannedHours: 4,
+      fee: 100,
+      pkgSnapshot: fixedPkg,
+      reportedWeight: 60,
+      reportedFishCount: 25,
+      startTime: 2000
+    },
+    // 五福虎夜场：3h 钓 36斤 (12斤/时)，钓费 100，回鱼 72（亏 28，未上岸）
+    {
+      _id: 's3',
+      playerId: 'p_wufuhu',
+      pondId: 'p1',
+      pondName: '杭州天天笑',
+      packageId: 'k1',
+      packageName: '3小时正钓',
+      plannedHours: 3,
+      fee: 100,
+      pkgSnapshot: fixedPkg,
+      reportedWeight: 36,
+      reportedFishCount: 18,
+      startTime: 3000
+    }
+  ]);
+
+  assert.equal(agg.entries.length, 2);
+  assert.equal(agg.isCrossPond, true);
+  assert.equal(agg.isMixedDuration, true);
+  assert.match(agg.pondName, /跨坑赛/);
+
+  const baoEntry = agg.entries.find(e => e.playerId === 'p_sudoubao');
+  // 代表场次应取下午 4h 60斤 (15斤/时)，上午 3h 30斤挂入 extraSessions
+  assert.equal(baoEntry.weight, 60);
+  assert.equal(baoEntry.weightPerHour, 15);
+  assert.equal(baoEntry.isShangAn, true);
+  assert.equal(baoEntry.extraSessions.length, 1);
+  assert.equal(baoEntry.extraSessions[0].weight, 30);
+
+  // 跑 replaySeason 与 computeCareerStats，确认积分按1个席位算，但两场的渔获/出勤/盈亏都完整入账
+  const { stats, computedMatches } = replaySeason({
+    players: INITIAL_PLAYERS,
+    startTiers: INITIAL_SEASON.startTiers,
+    matches: [{ _id: 'm_day', matchDate: '2027-05-01', ...agg }]
+  });
+  // 速斗豹：第1名(2分) + 上岸(2分) + 斩马五福虎(2分) = 6分
+  assert.equal(stats.p_sudoubao.seasonPoints, 6);
+  // 账本完整累加两场：总重 60+30=90斤，尾数 25+15=40尾，钓费 200，回鱼 180，净盈亏 -20，出勤 2 次
+  assert.equal(stats.p_sudoubao.matchCount, 2);
+  assert.equal(stats.p_sudoubao.totalWeight, 90);
+  assert.equal(stats.p_sudoubao.totalFishCount, 40);
+  assert.equal(stats.p_sudoubao.totalFee, 200);
+  assert.equal(stats.p_sudoubao.totalReturnAmount, 180);
+  assert.equal(stats.p_sudoubao.totalProfit, -20);
+
+  const career = computeCareerStats({ players: INITIAL_PLAYERS, allMatches: computedMatches });
+  assert.equal(career.p_sudoubao.totalWeight, 90);
+  assert.equal(career.p_sudoubao.totalProfit, -20);
+  assert.equal(career.p_sudoubao.matchCount, 2);
+
+  const report = buildMatchReport(computedMatches[0]);
+  assert.match(report, /按时均重排名/);
+  assert.match(report, /15斤\/时/);
 });

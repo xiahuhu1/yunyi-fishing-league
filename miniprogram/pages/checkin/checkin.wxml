@@ -6,7 +6,7 @@
         <view class="live-dot"></view>
         <text class="section-title">今日出勤 · {{activeCount}} 人正在开钓</text>
       </view>
-      <text style="font-size: 22rpx; color: #2563eb; font-weight: 600;">正常算积分赛</text>
+      <text style="font-size: 22rpx; color: #2563eb; font-weight: 600;">同日跨坑自动合算 · 04:00日切</text>
     </view>
 
     <view class="card-body">
@@ -22,9 +22,10 @@
             <view style="flex: 1; min-width: 0;">
               <view class="row-center" style="gap: 8rpx; flex-wrap: wrap;">
                 <text style="font-size: 26rpx; font-weight: 700;">{{item.playerName}}</text>
-                <text wx:if="{{item.settled}}" class="badge-green">已入积分榜</text>
+                <text wx:if="{{item.settled}}" class="badge-green">已入榜 {{item.reportedWeight}}斤</text>
                 <text wx:elif="{{item.status === 'fishing'}}" class="badge-green">作钓中</text>
                 <text wx:else class="badge-blue">已报 {{item.reportedWeight}}斤{{item.reportedFishCount ? ('/' + item.reportedFishCount + '尾') : ''}}</text>
+                <text wx:if="{{item.weightPerHour !== null}}" class="badge-blue">{{item.weightPerHour}}斤/时</text>
               </view>
               <view class="sub-text ellipsis" style="margin-top: 4rpx;">
                 {{item.pondName}} · {{item.shortPkgName}}
@@ -41,7 +42,7 @@
           <view class="bar-track">
             <view class="bar-fill {{item.status === 'fishing' ? 'bar-live' : ''}}" style="width: {{item.pct}}%;"></view>
           </view>
-          <view wx:if="{{!item.settled && item.playerId === myPlayerId}}" class="mini-btn" data-id="{{item._id}}" bindtap="openSelfReport">
+          <view wx:if="{{item.playerId === myPlayerId}}" class="mini-btn" data-id="{{item._id}}" bindtap="openSelfReport">
             {{item.status === 'fishing' ? '收竿报重' : '改重量'}}
           </view>
           <text wx:else class="sub-text">{{item.pct}}%</text>
@@ -180,10 +181,10 @@
         <text style="font-size: 32rpx; color: #94a3b8;" bindtap="closeSelfReport">✕</text>
       </view>
       <view class="sub-text" style="margin-bottom: 10rpx;">本人渔获总重量（斤）</view>
-      <input class="weight-input" type="digit" value="{{reportWeight}}" placeholder="请输入称重斤数" bindinput="onReportWeightInput" />
+      <input class="weight-input" type="digit" value="{{reportWeight}}" placeholder="请输入称重斤数" placeholder-style="font-size: 26rpx; font-weight: 400; color: #94a3b8;" bindinput="onReportWeightInput" />
       <block wx:if="{{reportTargetType === 'session'}}">
         <view class="sub-text" style="margin: 14rpx 0 10rpx;">本人渔获总尾数（尾，可选）</view>
-        <input class="weight-input" type="number" value="{{reportFishCount}}" placeholder="请输入总尾数" bindinput="onReportFishCountInput" />
+        <input class="weight-input" type="number" value="{{reportFishCount}}" placeholder="请输入总尾数" placeholder-style="font-size: 26rpx; font-weight: 400; color: #94a3b8;" bindinput="onReportFishCountInput" />
       </block>
       <view class="tier-box" style="margin: 16rpx 0;">
         <text style="font-size: 24rpx; color: #334155;">{{reportPreviewText || '输入重量后自动计算'}}</text>

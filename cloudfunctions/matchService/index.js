@@ -42,7 +42,13 @@ exports.main = async (event) => {
     // 同步更新每场比赛的权威算分快照
     for (const m of computedMatches) {
       await db.collection('matches').doc(m._id).update({
-        data: { entries: m.entries, ruleId: activeRule.id, ruleName: activeRule.name, updatedAt: Date.now() }
+        data: {
+          entries: m.entries,
+          isMixedDuration: Boolean(m.isMixedDuration),
+          ruleId: activeRule.id,
+          ruleName: activeRule.name,
+          updatedAt: Date.now()
+        }
       });
     }
 
@@ -95,6 +101,10 @@ exports.main = async (event) => {
       return { ok: false, message: '至少需要 1 位参赛选手' };
     }
     const validSeasonId = await resolveSeasonId(data.seasonId || seasonId);
+    const defaultDuration = Number(data.durationHours) || 4;
+    const uniqueDurations = new Set(
+      data.entries.map(e => Number(e.durationHours) || defaultDuration)
+    );
     const doc = {
       seasonId: validSeasonId,
       matchDate: data.matchDate,
@@ -103,9 +113,10 @@ exports.main = async (event) => {
       pondName: data.pondName || '未知黑坑',
       packageId: data.packageId || '',
       packageName: data.packageName || '',
-      durationHours: Number(data.durationHours) || 4,
+      durationHours: defaultDuration,
       fee: Number(data.fee) || 0,
       tiersText: data.tiersText || '',
+      isMixedDuration: uniqueDurations.size > 1,
       remark: String(data.remark || '').trim(),
       receiptFileIds: data.receiptFileIds || [],
       entries: data.entries,

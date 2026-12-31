@@ -228,10 +228,12 @@ Page({
       };
     });
 
+    const numDuration = parseFloat(this.data.durationHours) || 4;
     const activeEntries = enrichedRows
       .filter(r => r.selected)
       .map(r => ({
         playerId: r.playerId,
+        durationHours: numDuration,
         weight: parseFloat(r.weight) || 0,
         fishCount: parseInt(r.fishCount, 10) || 0,
         fee: numFee,
@@ -240,7 +242,7 @@ Page({
         isShangAn: r.computedShangAn
       }));
 
-    const previewScored = scoreMatch(activeEntries, stateMap, activeRule).map(item => ({
+    const previewScored = scoreMatch(activeEntries, stateMap, activeRule, { defaultDurationHours: numDuration }).map(item => ({
       ...item,
       zhanMaTargetText: (item.zhanMaTargets || []).join('、')
     }));
@@ -303,7 +305,13 @@ Page({
       receiptFileIds,
       entries: previewScored.map(e => ({
         playerId: e.playerId,
+        pondId: currentPond ? currentPond._id : '',
+        pondName: currentPond ? currentPond.name : '黑坑钓场',
+        packageId: currentPkg ? currentPkg.id : '',
+        packageName: currentPkg ? currentPkg.name : '',
+        durationHours: parseFloat(durationHours) || 4,
         weight: e.weight,
+        weightPerHour: e.weightPerHour,
         fishCount: e.fishCount || 0,
         fee: e.fee,
         returnAmount: e.returnAmount,

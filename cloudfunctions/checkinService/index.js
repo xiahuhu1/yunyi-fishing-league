@@ -1,72 +1,100 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
-const { evaluateShangAn, replaySeason, computeCareerStats, normalizeRule } = require('./scoringEngine');
+const {
+  getFishingDateStr,
+  aggregateDailySessions,
+  replaySeason,
+  computeCareerStats,
+  normalizeRule
+} = require('./scoringEngine');
 
 /**
- * 1) 正常出勤开钓（算 2027 积分赛：单人报重直通入榜，多人报完一键结算）
+ * 1) 正常出勤开钓（算 2027 积分赛：以凌晨 04:00 为垂钓赛日切点，同日跨坑/晚开钓报重自动合并并触发全赛季重算）
  * 2) 独立彩头掐鱼局（赌可乐/咖啡/夜宵，完全不影响积分赛！）
  */
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
-  const { action = 'listToday', pondId, packageId, weight, fishCount, receiptFileId, betId, stake } = event;
+  const { action = 'listToday', sessionId, pondId, packageId, weight, fishCount, receiptFileId, betId, stake } = event;
   const col = db.collection('checkins');
-  const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  // 垂钓赛日（北京时间凌晨 04:00 日切，晚上 23:00 开机次日 02:00 结束自动归属同一赛日）
+  const today = getFishingDateStr(Date.now());
 
-  // 将一批今日出勤 session 正式结算写入 matches 并重算赛季与生涯数据
-  async function settleSessionsToMatch(sessions) {
+  // 将指定垂钓赛日内全部已报重 session 自动聚合合并进当日唯一日赛，并重算赛季与生涯数据
+  async function syncDailyMatch(targetDate) {
+    const fishingDate = targetDate || today;
     const currRes = await db.collection('seasons').where({ isCurrent: true }).limit(1).get();
     const season = currRes.data[0];
     if (!season) throw new Error('尚未初始化赛季');
 
-    // 按 playerId 去重（取每人最新一条已报重记录）
-    const byPlayer = {};
-    for (const s of sessions) {
-      if (!byPlayer[s.playerId] || (s.startTime || 0) > (byPlayer[s.playerId].startTime || 0)) {
-        byPlayer[s.playerId] = s;
+    const dayRes = await col.where({ date: fishingDate }).orderBy('createdAt', 'desc').limit(100).get();
+    const reportedSessions = dayRes.data.filter(
+      d => d.docType !== 'bet' && d.docType !== 'room' && d._id !== 'stake_presets' && d.status === 'reported'
+    );
+    if (reportedSessions.length === 0) {
+      throw new Error('该赛日暂无已报重的出勤记录');
+    }
+
+    const agg = aggregateDailySessions(reportedSessions);
+    const now = Date.now();
+
+    // 查找当日是否已有对应的日赛记录（优先匹配已有 settledMatchId 或 isDailyMerged 标记）
+    let existingMatch = null;
+    const linkedMatchId = (reportedSessions.find(s => s.settledMatchId) || {}).settledMatchId;
+    if (linkedMatchId) {
+      try {
+        const mRes = await db.collection('matches').doc(linkedMatchId).get();
+        if (mRes && mRes.data && mRes.data.seasonId === season._id && mRes.data.matchDate === fishingDate) {
+          existingMatch = mRes.data;
+        }
+      } catch (_) {
+        // 原比赛可能已被管理员删除，下面重新查或新建
       }
     }
-    const uniqueSessions = Object.values(byPlayer);
-    const first = uniqueSessions[0];
+    if (!existingMatch) {
+      const sameDayMatches = await db.collection('matches')
+        .where({ seasonId: season._id, matchDate: fishingDate })
+        .limit(10)
+        .get();
+      if (sameDayMatches.data && sameDayMatches.data.length > 0) {
+        existingMatch = sameDayMatches.data.find(m => m.isDailyMerged) || sameDayMatches.data[0];
+      }
+    }
 
-    const entries = uniqueSessions.map(s => {
-      const w = Number(s.reportedWeight) || 0;
-      const evalRes = evaluateShangAn({
-        weight: w,
-        fee: s.fee,
-        pkg: s.pkgSnapshot
-      });
-      return {
-        playerId: s.playerId,
-        weight: w,
-        fishCount: Math.max(0, parseInt(s.reportedFishCount, 10) || 0),
-        fee: Number(s.fee) || 0,
-        returnAmount: evalRes.returnAmount,
-        profit: evalRes.profit,
-        isShangAn: evalRes.isShangAn
-      };
-    });
-
-    const matchDoc = {
+    const matchPayload = {
       seasonId: season._id,
-      matchDate: first.date || today,
-      matchTimestamp: Date.now(),
-      pondId: first.pondId || '',
-      pondName: first.pondName || '黑坑钓场',
-      packageId: first.packageId || '',
-      packageName: first.packageName || '',
-      durationHours: Number(first.plannedHours) || 4,
-      fee: Number(first.fee) || 0,
-      tiersText: first.tiersText || '',
-      remark: uniqueSessions.length > 1 ? `同场出勤积分赛（${uniqueSessions.length}人）` : '单人独竿出勤',
-      receiptFileIds: uniqueSessions.map(s => s.receiptFileId).filter(Boolean),
-      entries,
-      createdBy: OPENID,
-      createdAt: Date.now(),
-      updatedAt: Date.now()
+      matchDate: fishingDate,
+      pondId: agg.pondId,
+      pondName: agg.pondName,
+      packageId: agg.packageId,
+      packageName: agg.packageName,
+      durationHours: agg.durationHours,
+      fee: agg.fee,
+      tiersText: agg.tiersText,
+      isCrossPond: agg.isCrossPond,
+      isMixedDuration: agg.isMixedDuration,
+      isDailyMerged: true,
+      remark: agg.remark,
+      receiptFileIds: agg.receiptFileIds,
+      entries: agg.entries,
+      updatedAt: now
     };
 
-    const addRes = await db.collection('matches').add({ data: matchDoc });
+    let matchId;
+    if (existingMatch) {
+      matchId = existingMatch._id;
+      await db.collection('matches').doc(matchId).update({ data: matchPayload });
+    } else {
+      const addRes = await db.collection('matches').add({
+        data: {
+          ...matchPayload,
+          matchTimestamp: new Date(`${fishingDate}T12:00:00+08:00`).getTime(),
+          createdBy: OPENID,
+          createdAt: now
+        }
+      });
+      matchId = addRes._id;
+    }
 
     const playersRes = await db.collection('players').where({ isActive: true }).limit(100).get();
     const seasonMatchesRes = await db.collection('matches').where({ seasonId: season._id }).limit(1000).get();
@@ -80,7 +108,13 @@ exports.main = async (event) => {
 
     for (const m of computedMatches) {
       await db.collection('matches').doc(m._id).update({
-        data: { entries: m.entries, ruleId: activeRule.id, ruleName: activeRule.name, updatedAt: Date.now() }
+        data: {
+          entries: m.entries,
+          isMixedDuration: Boolean(m.isMixedDuration),
+          ruleId: activeRule.id,
+          ruleName: activeRule.name,
+          updatedAt: Date.now()
+        }
       });
     }
     await db.collection('seasons').doc(season._id).update({
@@ -93,22 +127,31 @@ exports.main = async (event) => {
       allMatches: allMatchesRes.data
     });
 
+    const startTiers = season.startTiers || {};
     for (const s of standings) {
-      const pDoc = playersRes.data.find(x => x._id === s.playerId);
-      const patch = { careerStats: careerMap[s.playerId], updatedAt: Date.now() };
-      if (pDoc && s.currentTier > (pDoc.currentTier || 0)) {
-        patch.currentTier = s.currentTier;
-      }
+      const baseTier = startTiers[s.playerId] !== undefined ? Number(startTiers[s.playerId]) : 0;
+      const patch = {
+        currentTier: Math.max(baseTier, Number(s.currentTier) || 0),
+        careerStats: careerMap[s.playerId],
+        updatedAt: Date.now()
+      };
       await db.collection('players').doc(s.playerId).update({ data: patch });
     }
 
-    for (const s of sessions) {
+    for (const s of reportedSessions) {
       await col.doc(s._id).update({
-        data: { settled: true, settledMatchId: addRes._id, updatedAt: Date.now() }
+        data: { settled: true, settledMatchId: matchId, updatedAt: Date.now() }
       });
     }
 
-    return addRes._id;
+    return {
+      matchId,
+      fishingDate,
+      playerCount: agg.entries.length,
+      isCrossPond: agg.isCrossPond,
+      isMixedDuration: agg.isMixedDuration,
+      merged: Boolean(existingMatch)
+    };
   }
 
   const DEFAULT_STAKE_PRESETS = ['一瓶冰可乐', '一杯瑞幸咖啡', '一顿夜宵烧烤', '一包鲤鱼饵'];
@@ -126,13 +169,21 @@ exports.main = async (event) => {
   }
 
   if (action === 'listToday') {
-    const [todayRes, pendingBetsRes, stakePresets] = await Promise.all([
+    const [todayRes, activeFishingRes, pendingBetsRes, stakePresets] = await Promise.all([
       col.where({ date: today }).orderBy('createdAt', 'desc').get(),
+      col.where({ status: 'fishing' }).orderBy('createdAt', 'desc').limit(30).get(),
       col.where({ docType: 'bet', status: 'pending_pay' }).orderBy('createdAt', 'desc').limit(30).get(),
       getStakePresets()
     ]);
 
-    const sessions = todayRes.data.filter(d => d.docType !== 'bet' && d.docType !== 'room' && d._id !== 'stake_presets');
+    // 合并今日赛日记录 + 跨日仍在作钓未收竿的活跃记录（去重，防止夜钓跨凌晨04:00后找不到收竿入口）
+    const sessionMap = {};
+    [...todayRes.data, ...activeFishingRes.data].forEach(d => {
+      if (d.docType !== 'bet' && d.docType !== 'room' && d._id !== 'stake_presets') {
+        sessionMap[d._id] = d;
+      }
+    });
+    const sessions = Object.values(sessionMap).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     const todayBets = todayRes.data.filter(d => d.docType === 'bet');
 
     // 合并今日彩头局 + 历史尚未兑现的彩头账单（去重）
@@ -170,9 +221,9 @@ exports.main = async (event) => {
 
   // ========== 模块 A：正常出勤开钓（算积分赛） ==========
   if (action === 'startFishing') {
-    const activeRes = await col.where({ date: today, playerId: user.playerId, status: 'fishing' }).get();
+    const activeRes = await col.where({ playerId: user.playerId, status: 'fishing' }).get();
     if (activeRes.data.some(d => d.docType !== 'bet' && d.docType !== 'room')) {
-      return { ok: false, message: '您当前已在作钓计时中，请勿重复开机' };
+      return { ok: false, message: '您当前已在作钓计时中，请先收竿报重后再开启下一场' };
     }
     const pondRes = await db.collection('ponds').doc(pondId).get();
     const pond = pondRes.data;
@@ -210,14 +261,32 @@ exports.main = async (event) => {
   }
 
   if (action === 'selfReport') {
-    const todayAll = await col.where({ date: today }).orderBy('createdAt', 'desc').get();
-    const todaySessions = todayAll.data.filter(d => d.docType !== 'bet' && d.docType !== 'room' && !d.settled);
-    const mySession = todaySessions.find(d => d.openid === OPENID && d.playerId === user.playerId);
-    if (!mySession) return { ok: false, message: '未找到您今日未结算的开钓记录，请先本人开机签到' };
+    let mySession = null;
+    if (sessionId) {
+      try {
+        const docRes = await col.doc(sessionId).get();
+        if (docRes && docRes.data && docRes.data.openid === OPENID && docRes.data.playerId === user.playerId) {
+          mySession = docRes.data;
+        }
+      } catch (_) {
+        // fallback below
+      }
+    }
+    if (!mySession) {
+      // 优先查找跨日/今日仍在作钓中的记录，其次查找今日赛日最新记录
+      const activeRes = await col.where({ openid: OPENID, playerId: user.playerId, status: 'fishing' }).orderBy('createdAt', 'desc').limit(5).get();
+      mySession = activeRes.data.find(d => d.docType !== 'bet' && d.docType !== 'room');
+    }
+    if (!mySession) {
+      const todayMine = await col.where({ date: today, openid: OPENID, playerId: user.playerId }).orderBy('createdAt', 'desc').limit(5).get();
+      mySession = todayMine.data.find(d => d.docType !== 'bet' && d.docType !== 'room');
+    }
+    if (!mySession) return { ok: false, message: '未找到您的开钓记录，请先本人开机签到' };
 
     const safeWeight = Math.max(0, Number(weight) || 0);
     const safeFish = Math.max(0, parseInt(fishCount, 10) || 0);
     const endTime = mySession.endTime || Date.now();
+    const targetDate = mySession.date || today;
 
     await col.doc(mySession._id).update({
       data: {
@@ -230,9 +299,10 @@ exports.main = async (event) => {
       }
     });
 
-    // 同步把本人重量写入今天我参与的未结束彩头掐鱼局（免重复输入！）
-    const myOpenBets = todayAll.data.filter(
-      d => d.docType === 'bet' && d.status === 'open' && (d.participants || []).some(p => p.playerId === user.playerId)
+    // 同步把本人重量写入该赛日内我参与的未结束彩头掐鱼局（免重复输入！）
+    const openBetsRes = await col.where({ docType: 'bet', status: 'open' }).limit(20).get();
+    const myOpenBets = openBetsRes.data.filter(
+      b => (b.date === targetDate || b.date === today) && (b.participants || []).some(p => p.playerId === user.playerId)
     );
     for (const b of myOpenBets) {
       const updatedParts = (b.participants || []).map(p =>
@@ -241,33 +311,18 @@ exports.main = async (event) => {
       await col.doc(b._id).update({ data: { participants: updatedParts, updatedAt: Date.now() } });
     }
 
-    // 检查今日未结算的出勤人数：如果今天只有我 1 个人去偷驴，直接一步自动入榜！
-    const uniquePlayerIds = new Set(todaySessions.map(s => s.playerId));
-    if (uniquePlayerIds.size === 1) {
-      const updatedMe = {
-        ...mySession,
-        status: 'reported',
-        endTime,
-        reportedWeight: safeWeight,
-        reportedFishCount: safeFish,
-        receiptFileId: receiptFileId || mySession.receiptFileId || ''
-      };
-      const matchId = await settleSessionsToMatch([updatedMe]);
-      return { ok: true, autoSettled: true, matchId };
-    }
-
-    return { ok: true, autoSettled: false };
+    // 无论单人还是多人、同坑还是跨坑、早收竿还是晚收竿，立即合并进该垂钓赛日并动态重算全赛季积分！
+    const syncRes = await syncDailyMatch(targetDate);
+    return {
+      ok: true,
+      autoSettled: true,
+      ...syncRes
+    };
   }
 
   if (action === 'settleTodayLeague') {
-    const todayAll = await col.where({ date: today }).orderBy('createdAt', 'desc').get();
-    const unsettled = todayAll.data.filter(d => d.docType !== 'bet' && d.docType !== 'room' && !d.settled);
-    if (unsettled.length === 0) return { ok: false, message: '今日暂无待结算的出勤记录' };
-    if (unsettled.some(s => s.status !== 'reported')) {
-      return { ok: false, message: '还有同场钓友尚未收竿报重，请等全员报重后再结算' };
-    }
-    const matchId = await settleSessionsToMatch(unsettled);
-    return { ok: true, matchId };
+    const syncRes = await syncDailyMatch(today);
+    return { ok: true, ...syncRes };
   }
 
   // ========== 模块 B：独立彩头掐鱼局（绝对不影响积分赛！） ==========

@@ -15,6 +15,20 @@ const MAX_TIER_LEVEL = 4;
 const POINTS_PER_TIER = 100;
 const SHANG_AN_BONUS = 2;
 const ZHAN_MA_BONUS = 2;
+const FISHING_DAY_CUTOFF_HOUR = 4;
+
+/**
+ * 计算垂钓赛日（北京时间凌晨 04:00 日切，跨零点夜钓自动归属前一日赛日）
+ * @param {number} [timestampMs=Date.now()]
+ * @param {number} [cutoffHour=4]
+ * @returns {string} YYYY-MM-DD
+ */
+function getFishingDateStr(timestampMs = Date.now(), cutoffHour = FISHING_DAY_CUTOFF_HOUR) {
+  const ts = Number(timestampMs);
+  const base = Number.isFinite(ts) ? ts : Date.now();
+  const shifted = base + (8 - cutoffHour) * 3600 * 1000;
+  return new Date(shifted).toISOString().slice(0, 10);
+}
 
 const DEFAULT_SCORING_RULE = {
   id: 'rule_2027_std',
@@ -61,8 +75,8 @@ function buildRuleClauses(rule) {
   const r = normalizeRule(rule);
   const clauses = [
     {
-      title: '重量为王',
-      text: '每场严格按单场渔获总重量排名，同重并列取同分。'
+      title: '同日跨坑与时均排名',
+      text: '以凌晨 04:00 为垂钓赛日切点，同赛日内所有钓手（含跨钓场、夜钓跨零点）自动合并排名并动态重算；时长相同比总重，时长不同按套餐标准时长的时均重量（斤/时）排名，同值并列同分。同日多场取时均重量最高场次参与排名，全部渔获与盈亏均计入账本。'
     },
     {
       title: '动态名次分',
@@ -71,15 +85,15 @@ function buildRuleClauses(rule) {
     {
       title: `黑坑上岸奖励（+${r.shangAnBonus}分）`,
       text: r.shangAnBonus > 0
-        ? `按钓场固定/阶梯回鱼标准自动计算，回鱼 ≥ 钓费即上岸，单人/多人独立叠加 +${r.shangAnBonus} 分。`
+        ? `按各自钓场固定/阶梯回鱼标准自动计算，回鱼 ≥ 钓费即上岸，单人/多人独立叠加 +${r.shangAnBonus} 分。`
         : '当前赛制已关闭黑坑上岸加分。'
     },
     {
       title: `以下克上斩马分（+${r.zhanMaBonus}分）`,
       text: r.zhanMaBonus > 0
         ? (r.zhanMaStackable
-          ? `低段位单场重量严格超过高段位，每击败 1 位高段位叠加 +${r.zhanMaBonus} 分，高段位不扣分。`
-          : `低段位单场重量严格超过任意高段位即加 ${r.zhanMaBonus} 分，单场封顶不叠加，高段位不扣分。`)
+          ? `低段位总重（时长不同时按时均重量）严格超过高段位，每击败 1 位高段位叠加 +${r.zhanMaBonus} 分，高段位不扣分。`
+          : `低段位总重（时长不同时按时均重量）严格超过任意高段位即加 ${r.zhanMaBonus} 分，单场封顶不叠加，高段位不扣分。`)
         : '当前赛制已关闭以下克上斩马加分。'
     },
     {
@@ -317,23 +331,204 @@ function evaluateShangAn({ weight, fee, pkg, manualShangAn = null }) {
   };
 }
 
+function normalizeDurationHours(val, fallback = 4) {
+  const n = Number(val);
+  if (Number.isFinite(n) && n > 0) return Number(n.toFixed(2));
+  const fb = Number(fallback);
+  return Number.isFinite(fb) && fb > 0 ? Number(fb.toFixed(2)) : 4;
+}
+
+function calcWeightPerHour(weight, durationHours) {
+  const w = Math.max(0, Number(weight) || 0);
+  const h = normalizeDurationHours(durationHours, 4);
+  return Number((w / h).toFixed(2));
+}
+
+function getAllSessionRecordsForEntry(entry) {
+  if (!entry) return [];
+  const extras = Array.isArray(entry.extraSessions) ? entry.extraSessions : [];
+  return [entry, ...extras];
+}
+
+/**
+ * 将同一垂钓赛日内所有已报重 session 聚合为一场日赛数据结构：
+ * - 同一人同日多场：取时均重量最高的那一场作为日赛代表成绩，其余场次挂入 extraSessions 完整计入账本与生涯统计
+ * - 不同钓场 / 不同套餐时长自动汇总元信息与 isMixedDuration 标志
+ */
+function aggregateDailySessions(sessions = []) {
+  if (!Array.isArray(sessions) || sessions.length === 0) {
+    return {
+      entries: [],
+      pondId: '',
+      pondName: '黑坑钓场',
+      packageId: '',
+      packageName: '',
+      durationHours: 4,
+      fee: 0,
+      tiersText: '',
+      isCrossPond: false,
+      isMixedDuration: false,
+      remark: '',
+      receiptFileIds: []
+    };
+  }
+
+  const normalized = sessions.map(s => {
+    const weight = Math.max(0, Number(s.reportedWeight !== undefined && s.reportedWeight !== null ? s.reportedWeight : s.weight) || 0);
+    const fishCount = Math.max(0, parseInt(s.reportedFishCount !== undefined && s.reportedFishCount !== null ? s.reportedFishCount : s.fishCount, 10) || 0);
+    const durationHours = normalizeDurationHours(s.plannedHours || s.durationHours, 4);
+    const weightPerHour = calcWeightPerHour(weight, durationHours);
+    const fee = Number(s.fee) || 0;
+    const evalRes = s.pkgSnapshot
+      ? evaluateShangAn({ weight, fee, pkg: s.pkgSnapshot })
+      : {
+          returnAmount: Number(s.returnAmount) || 0,
+          profit: s.profit !== undefined ? Number(s.profit) || 0 : Number(((Number(s.returnAmount) || 0) - fee).toFixed(2)),
+          isShangAn: Boolean(s.isShangAn)
+        };
+    return {
+      sessionId: s._id || s.sessionId || '',
+      playerId: s.playerId,
+      pondId: s.pondId || '',
+      pondName: s.pondName || '黑坑钓场',
+      packageId: s.packageId || '',
+      packageName: s.packageName || '',
+      tiersText: s.tiersText || '',
+      durationHours,
+      weight,
+      weightPerHour,
+      fishCount,
+      fee,
+      returnAmount: evalRes.returnAmount,
+      profit: evalRes.profit,
+      isShangAn: evalRes.isShangAn,
+      receiptFileId: s.receiptFileId || '',
+      startTime: Number(s.startTime) || 0,
+      createdAt: Number(s.createdAt) || 0
+    };
+  });
+
+  const byPlayer = {};
+  for (const rec of normalized) {
+    if (!rec.playerId) continue;
+    if (!byPlayer[rec.playerId]) byPlayer[rec.playerId] = [];
+    byPlayer[rec.playerId].push(rec);
+  }
+
+  const entries = Object.values(byPlayer).map(list => {
+    const sorted = [...list].sort(
+      (a, b) =>
+        b.weightPerHour - a.weightPerHour ||
+        b.weight - a.weight ||
+        (b.isShangAn ? 1 : 0) - (a.isShangAn ? 1 : 0) ||
+        b.startTime - a.startTime ||
+        b.createdAt - a.createdAt
+    );
+    const best = sorted[0];
+    const extraSessions = sorted.slice(1).map(ex => ({
+      sessionId: ex.sessionId,
+      pondId: ex.pondId,
+      pondName: ex.pondName,
+      packageId: ex.packageId,
+      packageName: ex.packageName,
+      durationHours: ex.durationHours,
+      weight: ex.weight,
+      weightPerHour: ex.weightPerHour,
+      fishCount: ex.fishCount,
+      fee: ex.fee,
+      returnAmount: ex.returnAmount,
+      profit: ex.profit,
+      isShangAn: ex.isShangAn
+    }));
+    const entry = {
+      playerId: best.playerId,
+      pondId: best.pondId,
+      pondName: best.pondName,
+      packageId: best.packageId,
+      packageName: best.packageName,
+      durationHours: best.durationHours,
+      weight: best.weight,
+      weightPerHour: best.weightPerHour,
+      fishCount: best.fishCount,
+      fee: best.fee,
+      returnAmount: best.returnAmount,
+      profit: best.profit,
+      isShangAn: best.isShangAn
+    };
+    if (extraSessions.length > 0) {
+      entry.extraSessions = extraSessions;
+    }
+    return entry;
+  });
+
+  const uniquePondNames = [...new Set(entries.map(e => e.pondName).filter(Boolean))];
+  const uniqueDurations = [...new Set(entries.map(e => e.durationHours))].sort((a, b) => a - b);
+  const uniquePackageNames = [...new Set(entries.map(e => e.packageName).filter(Boolean))];
+  const isCrossPond = uniquePondNames.length > 1;
+  const isMixedDuration = uniqueDurations.length > 1;
+  const first = entries[0] || {};
+
+  const pondName = isCrossPond
+    ? `跨坑赛（${uniquePondNames.join(' / ')}）`
+    : (uniquePondNames[0] || '黑坑钓场');
+
+  const packageName = uniquePackageNames.length === 1
+    ? uniquePackageNames[0]
+    : (isMixedDuration ? `多时长混合（${uniqueDurations.join('/')}h）` : `${uniqueDurations[0] || 4}h 多套餐`);
+
+  let remark = '单人独竿出勤';
+  if (entries.length > 1) {
+    if (isCrossPond && isMixedDuration) {
+      remark = `同日跨坑积分赛（${entries.length}人 · 按时均重排名）`;
+    } else if (isCrossPond) {
+      remark = `同日跨坑积分赛（${entries.length}人）`;
+    } else if (isMixedDuration) {
+      remark = `同日积分赛（${entries.length}人 · 按时均重排名）`;
+    } else {
+      remark = `同日积分赛（${entries.length}人）`;
+    }
+  }
+
+  return {
+    entries,
+    pondId: isCrossPond ? '' : (first.pondId || ''),
+    pondName,
+    packageId: uniquePackageNames.length === 1 ? (first.packageId || '') : '',
+    packageName,
+    durationHours: first.durationHours || 4,
+    fee: entries.length === 1 ? (first.fee || 0) : (isCrossPond ? 0 : (first.fee || 0)),
+    tiersText: isCrossPond ? '' : (normalized[0].tiersText || ''),
+    isCrossPond,
+    isMixedDuration,
+    remark,
+    receiptFileIds: normalized.map(s => s.receiptFileId).filter(Boolean)
+  };
+}
+
 /**
  * 计算单场比赛全部选手得分
- * @param {Array} rawEntries - [{ playerId, weight, isShangAn, fee?, returnAmount?, profit? }]
+ * @param {Array} rawEntries - [{ playerId, weight, durationHours?, isShangAn, fee?, returnAmount?, profit?, extraSessions? }]
  * @param {Object} playerStateMap - { [playerId]: { name, currentTier, ... } }
  * @param {Object} rule - 生效的赛制规则参数（缺省使用 DEFAULT_SCORING_RULE）
+ * @param {Object} [options] - { defaultDurationHours? }
  */
-function scoreMatch(rawEntries, playerStateMap, rule = DEFAULT_SCORING_RULE) {
+function scoreMatch(rawEntries, playerStateMap, rule = DEFAULT_SCORING_RULE, options = {}) {
   if (!Array.isArray(rawEntries) || rawEntries.length === 0) return [];
   const r = normalizeRule(rule);
   const n = rawEntries.length;
+  const fallbackDuration = normalizeDurationHours(options.defaultDurationHours, 4);
 
   const prepared = rawEntries.map(entry => {
     const pState = playerStateMap[entry.playerId] || { name: entry.name || '未知选手', currentTier: 0 };
+    const weight = Number(entry.weight) || 0;
+    const durationHours = normalizeDurationHours(entry.durationHours, fallbackDuration);
+    const weightPerHour = calcWeightPerHour(weight, durationHours);
     return {
       ...entry,
       name: pState.name,
-      weight: Number(entry.weight) || 0,
+      weight,
+      durationHours,
+      weightPerHour,
       fishCount: Math.max(0, parseInt(entry.fishCount, 10) || 0),
       fee: Number(entry.fee) || 0,
       returnAmount: Number(entry.returnAmount) || 0,
@@ -343,17 +538,22 @@ function scoreMatch(rawEntries, playerStateMap, rule = DEFAULT_SCORING_RULE) {
     };
   });
 
+  const uniqueDurations = new Set(prepared.map(e => e.durationHours));
+  const isMixedDuration = uniqueDurations.size > 1;
+  const metricOf = e => (isMixedDuration ? e.weightPerHour : e.weight);
+
   const scored = prepared.map(self => {
-    // 1. 动态名次分（单人作钓记 soloPoints；多人按总重量降序，同重并列同分）
-    const heavierCount = prepared.filter(o => o.weight > self.weight).length;
+    // 1. 动态名次分（单人作钓记 soloPoints；多人同时长按总重量降序，不同时长按时均重量降序，同值并列同分）
+    const selfMetric = metricOf(self);
+    const heavierCount = prepared.filter(o => metricOf(o) > selfMetric).length;
     const rank = n === 1 ? 1 : heavierCount + 1;
     const rankPoints = n === 1 ? r.soloPoints : r.rankBasePoints + (n - rank) * r.rankStepPoints;
 
     // 2. 黑坑上岸奖励（每人独立叠加）
     const shangAnPoints = self.isShangAn ? r.shangAnBonus : 0;
 
-    // 3. 以下克上斩马分（严格重于任意更高段位选手；支持单场封顶或按击败人数叠加）
-    const beatenHigher = prepared.filter(o => o.preTier > self.preTier && self.weight > o.weight);
+    // 3. 以下克上斩马分（时长相同比总重，时长不同同步按时均重量判定；支持封顶或叠加）
+    const beatenHigher = prepared.filter(o => o.preTier > self.preTier && selfMetric > metricOf(o));
     const zhanMaPoints =
       beatenHigher.length > 0 && r.zhanMaBonus > 0
         ? (r.zhanMaStackable ? beatenHigher.length * r.zhanMaBonus : r.zhanMaBonus)
@@ -363,6 +563,7 @@ function scoreMatch(rawEntries, playerStateMap, rule = DEFAULT_SCORING_RULE) {
 
     return {
       ...self,
+      rankedByHourly: isMixedDuration,
       rank,
       rankPoints,
       shangAnPoints,
@@ -372,7 +573,13 @@ function scoreMatch(rawEntries, playerStateMap, rule = DEFAULT_SCORING_RULE) {
     };
   });
 
-  return scored.sort((a, b) => a.rank - b.rank || b.totalPoints - a.totalPoints || b.weight - a.weight);
+  return scored.sort(
+    (a, b) =>
+      a.rank - b.rank ||
+      b.totalPoints - a.totalPoints ||
+      metricOf(b) - metricOf(a) ||
+      b.weight - a.weight
+  );
 }
 
 /**
@@ -415,22 +622,33 @@ function replaySeason({ players, startTiers = {}, matches = [], rule = DEFAULT_S
 
   const computedMatches = orderedMatches.map(match => {
     const validEntries = (match.entries || []).filter(e => stats[e.playerId]);
-    const scoredEntries = scoreMatch(validEntries, stats, r);
+    const scoredEntries = scoreMatch(validEntries, stats, r, {
+      defaultDurationHours: Number(match.durationHours) || 4
+    });
 
     for (const entry of scoredEntries) {
       const st = stats[entry.playerId];
       st.seasonPoints = Number((st.seasonPoints + entry.totalPoints).toFixed(2));
-      st.matchCount += 1;
-      st.totalWeight = Number((st.totalWeight + entry.weight).toFixed(2));
-      st.totalFishCount += Math.max(0, parseInt(entry.fishCount, 10) || 0);
-      st.totalFee = Number((st.totalFee + (Number(entry.fee) || 0)).toFixed(2));
-      st.totalReturnAmount = Number((st.totalReturnAmount + (Number(entry.returnAmount) || 0)).toFixed(2));
-      st.totalProfit = Number((st.totalReturnAmount - st.totalFee).toFixed(2));
-      if (entry.weight === 0) st.skunkCount += 1;
-      if (entry.weight > st.maxWeight) st.maxWeight = entry.weight;
-      if (entry.isShangAn) st.shangAnCount += 1;
       if (entry.zhanMaPoints > 0) st.zhanMaCount += 1;
       if (entry.rank === 1 && scoredEntries.length > 1) st.firstPlaceCount += 1;
+
+      // 同一赛日若有多场，代表场次与 extraSessions 的真实渔获、出勤与盈亏均完整计入账本
+      const allRecords = getAllSessionRecordsForEntry(entry);
+      for (const rec of allRecords) {
+        const w = Number(rec.weight) || 0;
+        const fc = Math.max(0, parseInt(rec.fishCount, 10) || 0);
+        const fee = Number(rec.fee) || 0;
+        const ret = Number(rec.returnAmount) || 0;
+        st.matchCount += 1;
+        st.totalWeight = Number((st.totalWeight + w).toFixed(2));
+        st.totalFishCount += fc;
+        st.totalFee = Number((st.totalFee + fee).toFixed(2));
+        st.totalReturnAmount = Number((st.totalReturnAmount + ret).toFixed(2));
+        st.totalProfit = Number((st.totalReturnAmount - st.totalFee).toFixed(2));
+        if (w === 0) st.skunkCount += 1;
+        if (w > st.maxWeight) st.maxWeight = w;
+        if (rec.isShangAn) st.shangAnCount += 1;
+      }
 
       // 单赛季每累计满 pointsPerTier 分晋升 1 级，永久不降级，特级大师（4）封顶
       const newTier = Math.min(MAX_TIER_LEVEL, st.startTier + Math.floor(st.seasonPoints / r.pointsPerTier));
@@ -439,8 +657,10 @@ function replaySeason({ players, startTiers = {}, matches = [], rule = DEFAULT_S
       st.currentTier = newTier;
     }
 
+    const isMixedDuration = scoredEntries.some(e => e.rankedByHourly);
     return {
       ...match,
+      isMixedDuration,
       entries: scoredEntries
     };
   });
@@ -479,20 +699,23 @@ function computeCareerStats({ players = [], allMatches = [] }) {
     for (const e of m.entries || []) {
       const c = career[e.playerId];
       if (!c) continue;
-      const w = Number(e.weight) || 0;
-      const fc = Math.max(0, parseInt(e.fishCount, 10) || 0);
-      const fee = Number(e.fee) || 0;
-      const ret = Number(e.returnAmount) || 0;
-      c.matchCount += 1;
-      c.totalWeight = Number((c.totalWeight + w).toFixed(2));
-      c.totalFishCount += fc;
-      c.totalFee = Number((c.totalFee + fee).toFixed(2));
-      c.totalReturnAmount = Number((c.totalReturnAmount + ret).toFixed(2));
-      c.totalProfit = Number((c.totalReturnAmount - c.totalFee).toFixed(2));
-      if (w === 0) c.skunkCount += 1;
-      if (e.isShangAn) c.shangAnCount += 1;
       if ((Number(e.zhanMaPoints) || 0) > 0) c.zhanMaCount += 1;
-      if (w > c.maxWeight) c.maxWeight = w;
+      const allRecords = getAllSessionRecordsForEntry(e);
+      for (const rec of allRecords) {
+        const w = Number(rec.weight) || 0;
+        const fc = Math.max(0, parseInt(rec.fishCount, 10) || 0);
+        const fee = Number(rec.fee) || 0;
+        const ret = Number(rec.returnAmount) || 0;
+        c.matchCount += 1;
+        c.totalWeight = Number((c.totalWeight + w).toFixed(2));
+        c.totalFishCount += fc;
+        c.totalFee = Number((c.totalFee + fee).toFixed(2));
+        c.totalReturnAmount = Number((c.totalReturnAmount + ret).toFixed(2));
+        c.totalProfit = Number((c.totalReturnAmount - c.totalFee).toFixed(2));
+        if (w === 0) c.skunkCount += 1;
+        if (rec.isShangAn) c.shangAnCount += 1;
+        if (w > c.maxWeight) c.maxWeight = w;
+      }
     }
   }
   return career;
@@ -529,14 +752,18 @@ function computeHeadToHead(allMatches = [], playerAId, playerBId) {
     result.aTotalWeight = Number((result.aTotalWeight + wa).toFixed(2));
     result.bTotalWeight = Number((result.bTotalWeight + wb).toFixed(2));
 
-    if (wa > wb) result.aWins += 1;
-    else if (wb > wa) result.bWins += 1;
+    const useHourly = Boolean(m.isMixedDuration || a.rankedByHourly || b.rankedByHourly);
+    const ma = useHourly && a.weightPerHour !== undefined ? Number(a.weightPerHour) : wa;
+    const mb = useHourly && b.weightPerHour !== undefined ? Number(b.weightPerHour) : wb;
+
+    if (ma > mb) result.aWins += 1;
+    else if (mb > ma) result.bWins += 1;
     else result.ties += 1;
 
-    if ((Number(a.preTier) || 0) < (Number(b.preTier) || 0) && wa > wb) {
+    if ((Number(a.preTier) || 0) < (Number(b.preTier) || 0) && ma > mb) {
       result.aZhanMaB += 1;
     }
-    if ((Number(b.preTier) || 0) < (Number(a.preTier) || 0) && wb > wa) {
+    if ((Number(b.preTier) || 0) < (Number(a.preTier) || 0) && mb > ma) {
       result.bZhanMaA += 1;
     }
   }
@@ -690,10 +917,11 @@ function buildLeaderboardReport({ seasonName = '2027 赛季', matchCount = 0, st
  * 生成单场微信群战报文案
  */
 function buildMatchReport(match) {
+  const isMixed = Boolean(match.isMixedDuration || (match.entries || []).some(e => e.rankedByHourly));
   const lines = [
     `🎣 黑坑上岸记 · 单场战报`,
     `📅 ${match.matchDate}  📍 ${match.pondName}`,
-    match.packageName ? `🎫 套餐：${match.packageName}（¥${match.fee || 0}）` : '',
+    match.packageName ? `🎫 套餐：${match.packageName}${match.fee ? `（¥${match.fee}）` : ''}${isMixed ? ' · 按时均重排名' : ''}` : (isMixed ? '⏱ 多时长赛：按时均重量排名' : ''),
     '----------------------'
   ].filter(Boolean);
 
@@ -704,7 +932,9 @@ function buildMatchReport(match) {
     if (e.promoted) tags.push(`🎉晋升${getTierInfo(e.postTier).shortName}`);
     const tagStr = tags.length ? ` [${tags.join(' | ')}]` : '';
     const fishStr = e.fishCount > 0 ? `/${e.fishCount}尾` : '';
-    lines.push(`#${e.rank} ${e.name}：${e.weight}斤${fishStr} ➔ +${e.totalPoints}分${tagStr}`);
+    const hourlyStr = isMixed && e.weightPerHour !== undefined ? `（${e.durationHours || 4}h · ${e.weightPerHour}斤/时）` : '';
+    const pondStr = match.isCrossPond && e.pondName ? ` @${e.pondName}` : '';
+    lines.push(`#${e.rank} ${e.name}${pondStr}：${e.weight}斤${fishStr}${hourlyStr} ➔ +${e.totalPoints}分${tagStr}`);
   });
 
   return lines.join('\n');
@@ -740,7 +970,9 @@ module.exports = {
   TIERS,
   MAX_TIER_LEVEL,
   POINTS_PER_TIER,
+  FISHING_DAY_CUTOFF_HOUR,
   DEFAULT_SCORING_RULE,
+  getFishingDateStr,
   normalizeRule,
   buildRuleClauses,
   getTierInfo,
@@ -750,6 +982,9 @@ module.exports = {
   calculateReturnAmount,
   calculateShangAnLine,
   evaluateShangAn,
+  normalizeDurationHours,
+  calcWeightPerHour,
+  aggregateDailySessions,
   scoreMatch,
   replaySeason,
   computeCareerStats,

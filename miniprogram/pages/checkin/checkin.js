@@ -1,6 +1,6 @@
 const app = getApp();
 const { callCloud, formatElapsed } = require('../../utils/cloud');
-const { evaluateShangAn } = require('../../utils/scoringEngine');
+const { evaluateShangAn, calcWeightPerHour } = require('../../utils/scoringEngine');
 
 Page({
   data: {
@@ -77,12 +77,17 @@ Page({
     return rawList.map(s => {
       const end = s.status === 'fishing' ? now : (s.endTime || now);
       const elapsedMs = Math.max(0, end - s.startTime);
-      const plannedMs = (Number(s.plannedHours) || 4) * 3600 * 1000;
+      const plannedHours = Number(s.plannedHours) || 4;
+      const plannedMs = plannedHours * 3600 * 1000;
       const pct = Math.min(100, Math.round((elapsedMs / plannedMs) * 100));
+      const weightPerHour = s.status === 'reported'
+        ? calcWeightPerHour(s.reportedWeight || 0, plannedHours)
+        : null;
       return {
         ...s,
         elapsedText: formatElapsed(elapsedMs),
         pct,
+        weightPerHour,
         shortPkgName: String(s.packageName || '').replace('【随到随钓】', '')
       };
     });
@@ -253,9 +258,11 @@ Page({
   updateReportPreview(val, session) {
     if (!session || !session.pkgSnapshot) return;
     const w = parseFloat(val) || 0;
+    const hours = Number(session.plannedHours) || 4;
+    const wph = calcWeightPerHour(w, hours);
     const res = evaluateShangAn({ weight: w, fee: session.fee, pkg: session.pkgSnapshot });
     this.setData({
-      reportPreviewText: `命中 ${res.appliedRate}元/斤 ➔ 预计回鱼 ¥${res.returnAmount}（${res.isShangAn ? '已达上岸线 +2分' : '未达上岸线'}）`
+      reportPreviewText: `时均 ${wph}斤/时（${hours}h）· 命中 ${res.appliedRate}元/斤 ➔ 预计回鱼 ¥${res.returnAmount}（${res.isShangAn ? '已达上岸线 +2分' : '未达上岸线'}）`
     });
   },
 
@@ -302,15 +309,16 @@ Page({
       'checkinService',
       {
         action: 'selfReport',
+        sessionId: this.data.reportTargetId,
         weight: w,
         fishCount: fishCountNum,
         receiptFileId: this.data.reportReceiptFileId
       },
-      { loadingText: '提交本人成绩...' }
+      { loadingText: '提交并重算日赛积分...' }
     );
     if (res && res.ok) {
       this.closeSelfReport();
-      // 立即乐观更新本地状态，零延迟切换为「已入积分榜」或「已报重」
+      // 立即乐观更新本地状态，零延迟切换为「已入积分榜」
       const targetId = this.data.reportTargetId;
       const now = Date.now();
       const updatedSessions = this.decorateSessions(
@@ -319,7 +327,7 @@ Page({
             ? {
                 ...s,
                 status: 'reported',
-                settled: Boolean(res.autoSettled),
+                settled: true,
                 endTime: s.endTime || now,
                 reportedWeight: w,
                 reportedFishCount: fishCountNum
@@ -335,19 +343,21 @@ Page({
       // 同时后台静默拉取云端最新数据确保完全一致
       this.loadData();
 
-      if (res.autoSettled) {
-        wx.showModal({
-          title: '单人出勤已自动入榜！',
-          content: '积分（保底分 + 上岸分）、总重量、总尾数与出勤日历已自动更新。',
-          confirmText: '去看积分榜',
-          cancelText: '留在当前页',
-          success: m => {
-            if (m.confirm) wx.switchTab({ url: '/pages/leaderboard/leaderboard' });
-          }
-        });
-      } else {
-        wx.showToast({ title: '已报重！全员报完点「结算今日积分赛」即可入榜', icon: 'none', duration: 2500 });
-      }
+      const count = Number(res.playerCount) || 1;
+      const modalTitle = count > 1 ? `已合并入 ${res.fishingDate || '今日'} ${count}人日赛！` : '成绩已自动入榜！';
+      const modalContent = count > 1
+        ? `已自动合并当日全部已报重钓手并重新计算积分${res.isMixedDuration ? '（存在不同套餐时长，已按时均重量排名与判斩马）' : ''}，积分榜与出勤日历已同步更新。`
+        : '积分、总重量与出勤日历已更新；若稍后有其他钓友同赛日（次日04:00前）报重，系统会自动合并并重算积分。';
+
+      wx.showModal({
+        title: modalTitle,
+        content: modalContent,
+        confirmText: '去看积分榜',
+        cancelText: '留在当前页',
+        success: m => {
+          if (m.confirm) wx.switchTab({ url: '/pages/leaderboard/leaderboard' });
+        }
+      });
     }
   },
 

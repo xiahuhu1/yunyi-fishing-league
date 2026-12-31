@@ -218,9 +218,10 @@ function drawMatchPoster(pageCtx, canvasId, match) {
     ctx.font = 'bold 21px sans-serif';
     ctx.fillText(match.pondName || '黑坑钓场', 24, 68);
 
+    const isMixed = Boolean(match.isMixedDuration || entries.some(e => e.rankedByHourly));
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.font = '12px sans-serif';
-    ctx.fillText(`${match.matchDate || ''}  ·  ${match.packageName || '标准场'}`, 24, 94);
+    ctx.fillText(`${match.matchDate || ''}  ·  ${match.packageName || '标准场'}${isMixed ? ' · 按时均重排名' : ''}`, 24, 94);
 
     const cardY = 120;
     roundRect(ctx, 18, cardY, w - 36, entries.length * rowH + 24, 18);
@@ -249,12 +250,13 @@ function drawMatchPoster(pageCtx, canvasId, match) {
       if (e.shangAnPoints > 0) tags.push(`上岸+${e.shangAnPoints}`);
       if (e.zhanMaPoints > 0) tags.push(`斩马+${e.zhanMaPoints}`);
       const fishStr = e.fishCount ? `/${e.fishCount}尾` : '';
+      const hourlyStr = isMixed && e.weightPerHour !== undefined ? ` · ${e.weightPerHour}斤/时(${e.durationHours || 4}h)` : '';
       const profitVal = Number(e.profit) || 0;
       const profitStr = e.fee ? ` · ${profitVal >= 0 ? '+¥' + profitVal : '-¥' + Math.abs(profitVal)}` : '';
 
       ctx.fillStyle = '#64748b';
       ctx.font = '11px sans-serif';
-      ctx.fillText(`${e.weight}斤${fishStr}${profitStr}${tags.length ? '  [' + tags.join(' ') + ']' : ''}`, 66, y + 44);
+      ctx.fillText(`${e.weight}斤${fishStr}${hourlyStr}${profitStr}${tags.length ? '  [' + tags.join(' ') + ']' : ''}`, 66, y + 44);
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#2563eb';

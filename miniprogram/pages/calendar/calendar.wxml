@@ -70,11 +70,12 @@
       <view wx:for="{{selectedDayMatches}}" wx:key="_id" class="match-block">
         <view class="row-between" style="margin-bottom: 12rpx;">
           <view>
-            <view class="row-center">
+            <view class="row-center" style="gap: 8rpx; flex-wrap: wrap;">
               <view class="ui-icon ui-icon-sm i-pin"></view>
               <text style="font-size: 26rpx; font-weight: 700;">{{item.pondName}}</text>
+              <text wx:if="{{item.isMixedDuration}}" class="badge-blue">按时均重排名</text>
             </view>
-            <view class="sub-text" wx:if="{{item.packageName}}">{{item.packageName}} · ¥{{item.fee}}</view>
+            <view class="sub-text" wx:if="{{item.packageName}}">{{item.packageName}}{{item.fee ? (' · ¥' + item.fee) : ''}}</view>
           </view>
           <view class="row-center" style="gap: 12rpx;">
             <text class="poster-link" data-id="{{item._id}}" bindtap="generateMatchPoster">战报图</text>
@@ -89,7 +90,8 @@
               {{entry.avatarText}}
             </view>
             <text style="font-size: 24rpx; font-weight: 700;">{{entry.name}}</text>
-            <text class="sub-text">{{entry.weight}}斤{{entry.fishCount ? (' · ' + entry.fishCount + '尾') : ''}}</text>
+            <text class="sub-text">{{entry.weight}}斤{{entry.fishCount ? (' · ' + entry.fishCount + '尾') : ''}}{{item.isMixedDuration && entry.weightPerHour !== undefined ? (' · ' + entry.weightPerHour + '斤/时(' + (entry.durationHours || 4) + 'h)') : ''}}{{item.isCrossPond && entry.pondName ? (' · ' + entry.pondName) : ''}}</text>
+            <text wx:if="{{entry.extraSessions && entry.extraSessions.length > 0}}" class="badge-blue">同日{{entry.extraSessions.length + 1}}场取最高</text>
             <text wx:if="{{entry.shangAnPoints > 0}}" class="badge-green">上岸+{{entry.shangAnPoints}}</text>
             <text wx:if="{{entry.zhanMaPoints > 0}}" class="badge-rose">斩马+{{entry.zhanMaPoints}}</text>
           </view>
