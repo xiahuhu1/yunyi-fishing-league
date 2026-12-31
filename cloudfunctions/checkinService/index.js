@@ -9,6 +9,7 @@ const {
   normalizeRule,
   verifyPondGeofence
 } = require('./scoringEngine');
+const { INITIAL_PONDS } = require('./defaults');
 
 /**
  * 1) 正常出勤开钓（算 2027 积分赛：以凌晨 04:00 为垂钓赛日切点，同日跨坑/晚开钓报重自动合并并触发全赛季重算）
@@ -231,12 +232,24 @@ exports.main = async (event) => {
     const pkg = (pond.packages || []).find(k => k.id === packageId) || (pond.packages || [])[0];
     if (!pkg) return { ok: false, message: '所选钓场暂无有效套餐' };
 
+    // 若云端钓场尚未手动标定位，自动兜底使用内置的杭州钓场默认坐标
+    const defaultPond = INITIAL_PONDS.find(p => p._id === pond._id || p.name === pond.name);
+    const pondForGeo =
+      pond.latitude && pond.longitude
+        ? pond
+        : {
+            ...pond,
+            latitude: defaultPond ? defaultPond.latitude : undefined,
+            longitude: defaultPond ? defaultPond.longitude : undefined,
+            geofenceRadius: pond.geofenceRadius || (defaultPond && defaultPond.geofenceRadius) || 1000
+          };
+
     // 严格校验 GPS 定位距离（防被窝云开钓）
     const geoCheck = verifyPondGeofence({
-      pond,
+      pond: pondForGeo,
       userLat: event.userLat,
       userLng: event.userLng,
-      defaultRadiusMeters: 800
+      defaultRadiusMeters: 1000
     });
     if (!geoCheck.ok) {
       return {
