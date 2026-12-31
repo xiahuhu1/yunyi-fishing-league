@@ -23,9 +23,9 @@ App({
     this.refreshAuth();
   },
 
-  async refreshAuth() {
+  async refreshAuth(forceRefresh = false) {
     try {
-      const res = await callCloud('authService', { action: 'me' }, { silent: true });
+      const res = await callCloud('authService', { action: 'me' }, { silent: true, forceRefresh });
       if (res && res.ok) {
         this.globalData.user = res.user;
         this.globalData.players = res.players || [];

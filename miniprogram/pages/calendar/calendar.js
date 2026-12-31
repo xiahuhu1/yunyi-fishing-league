@@ -1,5 +1,5 @@
 const app = getApp();
-const { callCloud, getTodayStr } = require('../../utils/cloud');
+const { callCloud, loadPageCache, savePageCache, getTodayStr } = require('../../utils/cloud');
 const { drawMatchPoster, savePosterToAlbum } = require('../../utils/poster');
 
 Page({
@@ -29,39 +29,54 @@ Page({
   onLoad() {
     const today = getTodayStr();
     const parts = today.split('-');
+    const year = Number(parts[0]);
+    const month = Number(parts[1]);
     this.setData({
-      year: Number(parts[0]),
-      month: Number(parts[1]),
+      year,
+      month,
       selectedDate: today
     });
+    const cached = loadPageCache(`calendar_${year}_${month}`);
+    if (cached) {
+      this.setData(cached);
+      this.buildCalendar();
+    }
   },
 
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 2 });
     }
-    this.loadMonth();
+    this.loadMonth(false);
   },
 
-  async loadMonth() {
+  onPullDownRefresh() {
+    this.loadMonth(true).finally(() => wx.stopPullDownRefresh());
+  },
+
+  async loadMonth(forceRefresh = false) {
     this.buildCalendar();
-    await app.refreshAuth();
-    const user = app.globalData.user || {};
-    const players = app.globalData.players || [];
     const monthStr = `${this.data.year}-${String(this.data.month).padStart(2, '0')}`;
 
-    const res = await callCloud(
-      'matchService',
-      { action: 'list', seasonId: `season_${this.data.year}`, monthPrefix: monthStr },
-      { silent: true }
-    ).catch(() => null);
+    const [, res] = await Promise.all([
+      app.refreshAuth(forceRefresh),
+      callCloud(
+        'matchService',
+        { action: 'list', seasonId: `season_${this.data.year}`, monthPrefix: monthStr },
+        { silent: true, forceRefresh }
+      ).catch(() => null)
+    ]);
 
+    const user = app.globalData.user || {};
+    const players = app.globalData.players || [];
     const matches = (res && res.matches) || [];
-    this.setData({
+    const patch = {
       isAdmin: user.role === 'admin',
       players,
       allMonthMatches: matches
-    });
+    };
+    this.setData(patch);
+    savePageCache(`calendar_${this.data.year}_${this.data.month}`, patch);
     this.buildCalendar();
   },
 

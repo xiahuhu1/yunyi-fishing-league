@@ -1,5 +1,5 @@
 const app = getApp();
-const { callCloud } = require('../../utils/cloud');
+const { callCloud, loadPageCache, savePageCache } = require('../../utils/cloud');
 const { getTierInfo, normalizeRule, computeFunBadges } = require('../../utils/scoringEngine');
 
 Page({
@@ -30,23 +30,28 @@ Page({
     }
   },
 
+  onLoad() {
+    const cached = loadPageCache('mine');
+    if (cached) this.setData(cached);
+  },
+
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 4, hidden: false });
     }
-    this.loadData();
+    this.loadData(false);
   },
 
   onPullDownRefresh() {
-    this.loadData().finally(() => wx.stopPullDownRefresh());
+    this.loadData(true).finally(() => wx.stopPullDownRefresh());
   },
 
-  async loadData() {
+  async loadData(forceRefresh = false) {
     const [, playerRes, seasonRes, matchRes] = await Promise.all([
-      app.refreshAuth(),
-      callCloud('playerService', { action: 'list' }, { silent: true }).catch(() => null),
-      callCloud('seasonService', { action: 'current' }, { silent: true }).catch(() => null),
-      callCloud('matchService', { action: 'list' }, { silent: true }).catch(() => null)
+      app.refreshAuth(forceRefresh),
+      callCloud('playerService', { action: 'list' }, { silent: true, forceRefresh }).catch(() => null),
+      callCloud('seasonService', { action: 'current' }, { silent: true, forceRefresh }).catch(() => null),
+      callCloud('matchService', { action: 'list' }, { silent: true, forceRefresh }).catch(() => null)
     ]);
     const user = app.globalData.user || {};
     const isAdmin = user.role === 'admin';
@@ -174,7 +179,7 @@ Page({
         profitText: item.totalProfit >= 0 ? `+¥${item.totalProfit}` : `-¥${Math.abs(item.totalProfit)}`
       }));
 
-    this.setData({
+    const viewPatch = {
       isAdmin,
       seasonName: (season && season.name) || '2027 赛季',
       pointsPerTier,
@@ -211,7 +216,9 @@ Page({
         avgProfit,
         avgProfitText: avgProfit >= 0 ? `+¥${avgProfit}` : `-¥${Math.abs(avgProfit)}`
       }
-    });
+    };
+    this.setData(viewPatch);
+    savePageCache('mine', viewPatch);
   },
 
   async bindSelfPlayer(e) {

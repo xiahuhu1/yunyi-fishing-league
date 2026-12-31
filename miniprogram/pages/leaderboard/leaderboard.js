@@ -1,5 +1,5 @@
 const app = getApp();
-const { callCloud } = require('../../utils/cloud');
+const { callCloud, loadPageCache, savePageCache } = require('../../utils/cloud');
 const { getTierInfo, normalizeRule, computeFunBadges, buildLeaderboardReport } = require('../../utils/scoringEngine');
 const { drawLeaderboardPoster, savePosterToAlbum } = require('../../utils/poster');
 
@@ -31,25 +31,30 @@ Page({
     }
   },
 
+  onLoad() {
+    const cached = loadPageCache('leaderboard');
+    if (cached) this.setData(cached);
+  },
+
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 0, hidden: false });
     }
-    this.loadData();
+    this.loadData(false);
   },
 
   onPullDownRefresh() {
-    this.loadData().finally(() => wx.stopPullDownRefresh());
+    this.loadData(true).finally(() => wx.stopPullDownRefresh());
   },
 
-  async loadData() {
+  async loadData(forceRefresh = false) {
     let seasonRes = null;
     let checkinRes = null;
     try {
       [, seasonRes, checkinRes] = await Promise.all([
-        app.refreshAuth(),
-        callCloud('seasonService', { action: 'current' }, { silent: true }).catch(() => null),
-        callCloud('checkinService', { action: 'listToday' }, { silent: true }).catch(() => null)
+        app.refreshAuth(forceRefresh),
+        callCloud('seasonService', { action: 'current' }, { silent: true, forceRefresh }).catch(() => null),
+        callCloud('checkinService', { action: 'listToday' }, { silent: true, forceRefresh }).catch(() => null)
       ]);
     } catch (_) {
       // 兜底进入初始化引导
@@ -128,7 +133,7 @@ Page({
       this.setTabBarHidden(true);
     }
 
-    this.setData({
+    const viewPatch = {
       needInit: false,
       isAdmin,
       seasonName: season.name,
@@ -141,10 +146,15 @@ Page({
       standings,
       awards,
       activeFishingCount: fishing.length,
-      activeFishingNames: fishing.map(s => s.playerName).join('、'),
+      activeFishingNames: fishing.map(s => s.playerName).join('、')
+    };
+
+    this.setData({
+      ...viewPatch,
       bindPlayers: players,
       showBindModal: needBindPrompt
     });
+    savePageCache('leaderboard', viewPatch);
   },
 
   async handleQuickBind(e) {

@@ -1,5 +1,5 @@
 const app = getApp();
-const { callCloud } = require('../../utils/cloud');
+const { callCloud, loadPageCache, savePageCache } = require('../../utils/cloud');
 const {
   getTierInfo,
   computeHeadToHead,
@@ -81,24 +81,41 @@ Page({
     }
   },
 
+  onLoad() {
+    const cached = loadPageCache('profile');
+    if (cached) {
+      this.setData(cached);
+      this.recalcH2H();
+    }
+  },
+
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 3, hidden: false });
     }
-    this.loadData();
+    this.loadData(false);
   },
 
-  async loadData() {
-    await app.refreshAuth();
+  onPullDownRefresh() {
+    this.loadData(true).finally(() => wx.stopPullDownRefresh());
+  },
+
+  async loadData(forceRefresh = false) {
+    const wasAdmin = Boolean(app.globalData.user && app.globalData.user.role === 'admin');
+    const [, pondRes, playerRes, seasonRes, matchRes, initialBoundRes] = await Promise.all([
+      app.refreshAuth(forceRefresh),
+      callCloud('pondService', { action: 'list' }, { silent: true, forceRefresh }).catch(() => null),
+      callCloud('playerService', { action: 'list' }, { silent: true, forceRefresh }).catch(() => null),
+      callCloud('seasonService', { action: 'current' }, { silent: true, forceRefresh }).catch(() => null),
+      callCloud('matchService', { action: 'list' }, { silent: true, forceRefresh }).catch(() => null),
+      wasAdmin ? callCloud('authService', { action: 'listBoundUsers' }, { silent: true, forceRefresh }).catch(() => null) : Promise.resolve(null)
+    ]);
+
     const user = app.globalData.user || {};
     const isAdmin = user.role === 'admin';
-    const [pondRes, playerRes, seasonRes, matchRes, boundRes] = await Promise.all([
-      callCloud('pondService', { action: 'list' }, { silent: true }).catch(() => null),
-      callCloud('playerService', { action: 'list' }, { silent: true }).catch(() => null),
-      callCloud('seasonService', { action: 'current' }, { silent: true }).catch(() => null),
-      callCloud('matchService', { action: 'list' }, { silent: true }).catch(() => null),
-      isAdmin ? callCloud('authService', { action: 'listBoundUsers' }, { silent: true }).catch(() => null) : Promise.resolve(null)
-    ]);
+    const boundRes = initialBoundRes || (isAdmin && !wasAdmin
+      ? await callCloud('authService', { action: 'listBoundUsers' }, { silent: true, forceRefresh }).catch(() => null)
+      : null);
 
     const boundMap = {};
     ((boundRes && boundRes.users) || []).forEach(u => {
@@ -156,7 +173,7 @@ Page({
       };
     });
 
-    this.setData({
+    const viewPatch = {
       isAdmin: user.role === 'admin',
       myPlayerId: user.playerId || '',
       myPlayerName: me ? me.name : '未绑定（点击下方选手绑定）',
@@ -168,7 +185,9 @@ Page({
       h2hIndexB: idxB,
       activeRuleId,
       ruleList
-    });
+    };
+    this.setData(viewPatch);
+    savePageCache('profile', viewPatch);
     this.recalcH2H();
   },
 

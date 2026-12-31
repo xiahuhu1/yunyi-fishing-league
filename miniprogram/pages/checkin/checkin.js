@@ -1,5 +1,5 @@
 const app = getApp();
-const { callCloud, formatElapsed } = require('../../utils/cloud');
+const { callCloud, loadPageCache, savePageCache, formatElapsed } = require('../../utils/cloud');
 const { evaluateShangAn, calcWeightPerHour } = require('../../utils/scoringEngine');
 
 Page({
@@ -41,11 +41,21 @@ Page({
     }
   },
 
+  onLoad() {
+    const cached = loadPageCache('checkin');
+    if (cached) {
+      this.setData({
+        ...cached,
+        sessions: this.decorateSessions(cached.sessions || [])
+      });
+    }
+  },
+
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 1, hidden: false });
     }
-    this.loadData();
+    this.loadData(false);
     this.startTicker();
   },
 
@@ -108,14 +118,14 @@ Page({
   },
 
   onPullDownRefresh() {
-    this.loadData().finally(() => wx.stopPullDownRefresh());
+    this.loadData(true).finally(() => wx.stopPullDownRefresh());
   },
 
-  async loadData() {
+  async loadData(forceRefresh = false) {
     const [, checkinRes, pondRes] = await Promise.all([
-      app.refreshAuth(),
-      callCloud('checkinService', { action: 'listToday' }, { silent: true }).catch(() => null),
-      callCloud('pondService', { action: 'list' }, { silent: true }).catch(() => null)
+      app.refreshAuth(forceRefresh),
+      callCloud('checkinService', { action: 'listToday' }, { silent: true, forceRefresh }).catch(() => null),
+      callCloud('pondService', { action: 'list' }, { silent: true, forceRefresh }).catch(() => null)
     ]);
     const user = app.globalData.user || {};
     const players = app.globalData.players || [];
@@ -137,7 +147,7 @@ Page({
     const bets = this.decorateBets((checkinRes && checkinRes.bets) || [], user.playerId);
     const stakePresets = (checkinRes && checkinRes.stakePresets) || this.data.stakePresets;
 
-    this.setData({
+    const viewPatch = {
       isAdmin: user.role === 'admin',
       myPlayerId: user.playerId || '',
       myPlayerName: me ? me.name : '',
@@ -153,7 +163,9 @@ Page({
       currentPkg,
       bets,
       stakePresets
-    });
+    };
+    this.setData(viewPatch);
+    savePageCache('checkin', viewPatch);
   },
 
   ensureBound() {

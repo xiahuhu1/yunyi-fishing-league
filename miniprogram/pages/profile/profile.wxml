@@ -169,18 +169,18 @@
             净盈亏 {{item.profitText}}
           </text>
         </view>
-        <view class="row-between" style="margin-top: 16rpx; gap: 10rpx; flex-wrap: wrap;">
-          <view wx:if="{{myPlayerId !== item._id}}" class="btn-outline" style="flex:1;" data-id="{{item._id}}" bindtap="bindSelfPlayer">
+        <view class="player-act-row">
+          <view wx:if="{{myPlayerId !== item._id}}" class="btn-outline player-act-btn" style="flex:1;" data-id="{{item._id}}" bindtap="bindSelfPlayer">
             绑定为我本人
           </view>
-          <view wx:else class="badge-green" style="padding: 10rpx 20rpx;">当前微信号已绑定</view>
-          <view wx:if="{{isAdmin && item.isBound && !item.isSelf}}" class="btn-outline" style="color: #e11d48; border-color: #fda4af;" data-id="{{item._id}}" bindtap="handleUnbindPlayer">
+          <view wx:else class="badge-green" style="padding: 10rpx 18rpx; white-space: nowrap;">当前微信号已绑定</view>
+          <view wx:if="{{isAdmin && item.isBound && !item.isSelf}}" class="btn-outline player-act-btn" style="color: #e11d48; border-color: #fda4af;" data-id="{{item._id}}" bindtap="handleUnbindPlayer">
             解绑微信
           </view>
-          <view wx:if="{{isAdmin && !item.isSelf}}" class="btn-outline" data-id="{{item._id}}" bindtap="handleTogglePlayerAdmin">
+          <view wx:if="{{isAdmin && !item.isSelf}}" class="btn-outline player-act-btn" data-id="{{item._id}}" bindtap="handleTogglePlayerAdmin">
             {{item.isPlayerAdmin ? '取消管理员' : '设为管理员'}}
           </view>
-          <view wx:if="{{isAdmin}}" class="btn-outline row-center" data-id="{{item._id}}" bindtap="openPlayerModal">
+          <view wx:if="{{isAdmin}}" class="btn-outline player-act-btn row-center" data-id="{{item._id}}" bindtap="openPlayerModal">
             <view class="ui-icon ui-icon-sm i-edit"></view>
             <text>编辑</text>
           </view>
