@@ -79,9 +79,7 @@
             <view class="sub-text" wx:if="{{item.packageName}}">{{item.packageName}}{{item.fee ? (' · ¥' + item.fee) : ''}}</view>
           </view>
           <view class="row-center" style="gap: 10rpx; flex-shrink: 0;">
-            <picker wx:if="{{isAdmin}}" mode="date" value="{{item.matchDate}}" data-id="{{item._id}}" bindchange="onChangeMatchDate">
-              <text class="poster-link">改日期</text>
-            </picker>
+            <text wx:if="{{isAdmin}}" class="poster-link" data-id="{{item._id}}" data-date="{{item.matchDate}}" bindtap="openDateSheet">改日期</text>
             <text class="poster-link" data-id="{{item._id}}" bindtap="generateMatchPoster">战报图</text>
             <text wx:if="{{isAdmin}}" class="del-link" data-id="{{item._id}}" bindtap="deleteMatch">删除</text>
           </view>
@@ -107,6 +105,48 @@
           </view>
           <text class="entry-pts">+{{entry.totalPoints}}分</text>
         </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 弹窗：蓝白卡片式修改比赛日期抽屉 -->
+  <view wx:if="{{showDateSheet}}" class="date-sheet-mask" catchtouchmove="true" bindtap="closeDateSheet">
+    <view class="date-sheet" catchtap="true">
+      <view class="row-between" style="margin-bottom: 16rpx;">
+        <view class="row-center">
+          <view class="ui-icon i-calendar"></view>
+          <text class="section-title">选择比赛日期</text>
+        </view>
+        <text class="sub-text" bindtap="closeDateSheet">关闭</text>
+      </view>
+
+      <view class="row-between" style="margin-bottom: 18rpx;">
+        <view class="row-center" style="gap: 12rpx;">
+          <view class="nav-arrow" data-delta="-1" bindtap="shiftSheetMonth">◀</view>
+          <text style="font-size: 26rpx; font-weight: 700; color: #0f172a;">{{sheetYear}}年{{sheetMonth}}月</text>
+          <view class="nav-arrow" data-delta="1" bindtap="shiftSheetMonth">▶</view>
+        </view>
+        <view class="row-center" style="gap: 10rpx;">
+          <view class="quick-day-btn {{editingMatchDate === yesterdayDateStr ? 'quick-day-on' : ''}}" data-date="{{yesterdayDateStr}}" bindtap="onPickSheetDate">昨天</view>
+          <view class="quick-day-btn {{editingMatchDate === todayDateStr ? 'quick-day-on' : ''}}" data-date="{{todayDateStr}}" bindtap="onPickSheetDate">今天</view>
+        </view>
+      </view>
+
+      <view class="cal-grid cal-week">
+        <view wx:for="{{weekHeaders}}" wx:key="*this" class="week-cell">{{item}}</view>
+      </view>
+      <view class="cal-grid">
+        <block wx:for="{{sheetCells}}" wx:key="key">
+          <view wx:if="{{item.empty}}" class="sheet-day-cell"></view>
+          <view
+            wx:else
+            class="sheet-day-cell {{item.dateKey === editingMatchDate ? 'sheet-day-on' : ''}}"
+            data-date="{{item.dateKey}}"
+            bindtap="onPickSheetDate"
+          >
+            {{item.day}}
+          </view>
+        </block>
       </view>
     </view>
   </view>

@@ -17,7 +17,15 @@ Page({
     selectedDayMatches: [],
     allMonthMatches: [],
     showPosterModal: false,
-    posterImagePath: ''
+    posterImagePath: '',
+    showDateSheet: false,
+    editingMatchId: '',
+    editingMatchDate: '',
+    sheetYear: 2027,
+    sheetMonth: 1,
+    sheetCells: [],
+    todayDateStr: '',
+    yesterdayDateStr: ''
   },
 
   setTabBarHidden(hidden) {
@@ -215,10 +223,69 @@ Page({
     this.loadMonth();
   },
 
-  async onChangeMatchDate(e) {
+  buildSheetCells(y, m) {
+    const firstWeekday = new Date(y, m - 1, 1).getDay();
+    const totalDays = new Date(y, m, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < firstWeekday; i++) {
+      cells.push({ key: `e_${i}`, empty: true });
+    }
+    for (let d = 1; d <= totalDays; d++) {
+      const dateKey = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      cells.push({ key: dateKey, empty: false, day: d, dateKey });
+    }
+    return cells;
+  },
+
+  openDateSheet(e) {
     const matchId = e.currentTarget.dataset.id;
-    const newDate = e.detail.value;
-    if (!matchId || !newDate || newDate === this.data.selectedDate) return;
+    const curDate = e.currentTarget.dataset.date || this.data.selectedDate || getTodayStr();
+    const parts = curDate.split('-').map(Number);
+    const sheetYear = parts[0] || this.data.year;
+    const sheetMonth = parts[1] || this.data.month;
+    const todayDateStr = getTodayStr();
+    const yd = new Date(Date.now() - 86400 * 1000);
+    const yesterdayDateStr = `${yd.getFullYear()}-${String(yd.getMonth() + 1).padStart(2, '0')}-${String(yd.getDate()).padStart(2, '0')}`;
+    this.setTabBarHidden(true);
+    this.setData({
+      showDateSheet: true,
+      editingMatchId: matchId,
+      editingMatchDate: curDate,
+      sheetYear,
+      sheetMonth,
+      sheetCells: this.buildSheetCells(sheetYear, sheetMonth),
+      todayDateStr,
+      yesterdayDateStr
+    });
+  },
+
+  closeDateSheet() {
+    this.setData({ showDateSheet: false });
+    this.setTabBarHidden(false);
+  },
+
+  shiftSheetMonth(e) {
+    const delta = Number(e.currentTarget.dataset.delta) || 0;
+    let y = this.data.sheetYear;
+    let m = this.data.sheetMonth + delta;
+    if (m < 1) { m = 12; y -= 1; }
+    if (m > 12) { m = 1; y += 1; }
+    this.setData({
+      sheetYear: y,
+      sheetMonth: m,
+      sheetCells: this.buildSheetCells(y, m)
+    });
+  },
+
+  async onPickSheetDate(e) {
+    const newDate = e.currentTarget.dataset.date;
+    const matchId = this.data.editingMatchId;
+    if (!matchId || !newDate) return;
+    if (newDate === this.data.editingMatchDate) {
+      this.closeDateSheet();
+      return;
+    }
+    this.closeDateSheet();
     const res = await callCloud(
       'matchService',
       { action: 'updateDate', matchId, matchDate: newDate },
