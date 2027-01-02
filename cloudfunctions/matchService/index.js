@@ -1,7 +1,7 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
-const { aggregateDailySessions, replaySeason, computeCareerStats, normalizeRule } = require('./scoringEngine');
+const { aggregateDailySessions, evaluateShangAn, calcWeightPerHour, replaySeason, computeCareerStats, normalizeRule } = require('./scoringEngine');
 
 /**
  * 比赛记录管理 + 全赛季 Replay 重算引擎（增/删/改仅管理员可用）
@@ -235,6 +235,62 @@ exports.main = async (event) => {
 
     const summary = await recomputeSeason(validSeasonId);
     return { ok: true, matchId, merged, ...summary };
+  }
+
+  if (action === 'updateEntry') {
+    const { playerId, weight, fishCount } = event;
+    if (!matchId || !playerId) return { ok: false, message: '缺少比赛或选手 ID' };
+    const existingRes = await db.collection('matches').doc(matchId).get();
+    const matchDoc = existingRes && existingRes.data;
+    if (!matchDoc) return { ok: false, message: '比赛记录不存在' };
+
+    const safeWeight = Math.max(0, Number(weight) || 0);
+    const safeFish = Math.max(0, parseInt(fishCount, 10) || 0);
+
+    // 读取钓场库用于按套餐重新计算回鱼、盈亏与上岸状态
+    const pondsRes = await db.collection('ponds').where({ isActive: true }).limit(100).get();
+    const ponds = pondsRes.data || [];
+
+    const nextEntries = (matchDoc.entries || []).map(e => {
+      if (e.playerId !== playerId) return e;
+      const dur = Number(e.durationHours) || Number(matchDoc.durationHours) || 4;
+      const pond = ponds.find(p => p._id === (e.pondId || matchDoc.pondId) || p.name === (e.pondName || matchDoc.pondName));
+      const pkgs = (pond && pond.packages) || [];
+      const pkg =
+        pkgs.find(k => k.id === (e.packageId || matchDoc.packageId)) ||
+        pkgs.find(k => k.name === (e.packageName || matchDoc.packageName)) ||
+        pkgs.find(k => Number(k.fee) === Number(e.fee) && Number(k.durationHours) === dur) ||
+        null;
+
+      const fee = Number(e.fee) || (pkg ? Number(pkg.fee) : Number(matchDoc.fee) || 0);
+      let returnAmount = Number(e.returnAmount) || 0;
+      let profit = e.profit !== undefined ? Number(e.profit) : Number((returnAmount - fee).toFixed(2));
+      let isShangAn = Boolean(e.isShangAn);
+      if (pkg) {
+        const ev = evaluateShangAn({ weight: safeWeight, fee, pkg });
+        returnAmount = ev.returnAmount;
+        profit = ev.profit;
+        isShangAn = ev.isShangAn;
+      }
+      return {
+        ...e,
+        weight: safeWeight,
+        weightPerHour: calcWeightPerHour(safeWeight, dur),
+        fishCount: safeFish,
+        fee,
+        returnAmount,
+        profit,
+        isShangAn
+      };
+    });
+
+    await db.collection('matches').doc(matchId).update({
+      data: { entries: nextEntries, updatedAt: Date.now() }
+    });
+
+    const targetSeasonId = matchDoc.seasonId || (await resolveSeasonId(seasonId));
+    const summary = await recomputeSeason(targetSeasonId);
+    return { ok: true, ...summary };
   }
 
   if (action === 'updateDate') {

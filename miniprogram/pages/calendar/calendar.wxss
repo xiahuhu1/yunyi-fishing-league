@@ -254,3 +254,23 @@
   color: #ffffff;
   box-shadow: 0 4rpx 12rpx rgba(37, 99, 235, 0.25);
 }
+
+.modal-sheet-flex {
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+}
+
+.modal-body-scroll {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
+.cal-input {
+  border: 1rpx solid #cbd5e1;
+  border-radius: 16rpx;
+  padding: 18rpx 20rpx;
+  font-size: 26rpx;
+  margin-bottom: 16rpx;
+}

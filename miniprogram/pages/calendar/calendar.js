@@ -25,7 +25,14 @@ Page({
     sheetMonth: 1,
     sheetCells: [],
     todayDateStr: '',
-    yesterdayDateStr: ''
+    yesterdayDateStr: '',
+    showEditEntryModal: false,
+    editEntryMatchId: '',
+    editEntryPlayerId: '',
+    editEntryPlayerName: '',
+    editEntryWeight: '',
+    editEntryFishCount: '',
+    keyboardHeight: 0
   },
 
   setTabBarHidden(hidden) {
@@ -55,7 +62,45 @@ Page({
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 2 });
     }
+    this.bindKeyboardListener();
     this.loadMonth(false);
+  },
+
+  onHide() {
+    this.unbindKeyboardListener();
+  },
+
+  onUnload() {
+    this.unbindKeyboardListener();
+  },
+
+  bindKeyboardListener() {
+    this.unbindKeyboardListener();
+    if (typeof wx.onKeyboardHeightChange === 'function') {
+      this._kbHandler = res => {
+        const h = Number(res && res.height) || 0;
+        if (h !== this.data.keyboardHeight) {
+          this.setData({ keyboardHeight: h });
+        }
+      };
+      wx.onKeyboardHeightChange(this._kbHandler);
+    }
+  },
+
+  unbindKeyboardListener() {
+    if (this._kbHandler && typeof wx.offKeyboardHeightChange === 'function') {
+      wx.offKeyboardHeightChange(this._kbHandler);
+    }
+    this._kbHandler = null;
+    if (this.data.keyboardHeight !== 0) {
+      this.setData({ keyboardHeight: 0 });
+    }
+  },
+
+  onInputBlur() {
+    if (this.data.keyboardHeight !== 0) {
+      this.setData({ keyboardHeight: 0 });
+    }
   },
 
   onPullDownRefresh() {
@@ -303,6 +348,67 @@ Page({
       wx.showModal({
         title: '请先上传云函数 matchService',
         content: '云端 matchService 还是旧版本，请在微信开发者工具右键 cloudfunctions/matchService →「上传并部署：云端安装依赖」后再修改日期。',
+        showCancel: false
+      });
+    } else if (res && res.message) {
+      wx.showToast({ title: res.message, icon: 'none' });
+    }
+  },
+
+  openEditEntryModal(e) {
+    if (!this.data.isAdmin) return;
+    const { matchid, playerid } = e.currentTarget.dataset;
+    const match = (this.data.selectedDayMatches || []).find(m => m._id === matchid);
+    const entry = match && (match.entries || []).find(en => en.playerId === playerid);
+    if (!entry) return;
+    this.setTabBarHidden(true);
+    this.setData({
+      showEditEntryModal: true,
+      editEntryMatchId: matchid,
+      editEntryPlayerId: playerid,
+      editEntryPlayerName: entry.name || '',
+      editEntryWeight: String(entry.weight !== undefined && entry.weight !== null ? entry.weight : ''),
+      editEntryFishCount: String(entry.fishCount !== undefined && entry.fishCount !== null ? entry.fishCount : '')
+    });
+  },
+
+  closeEditEntryModal() {
+    this.setData({ showEditEntryModal: false, keyboardHeight: 0 });
+    this.setTabBarHidden(false);
+  },
+
+  onEditEntryInput(e) {
+    const key = e.currentTarget.dataset.key;
+    this.setData({ [key]: e.detail.value });
+  },
+
+  async saveEditEntry() {
+    const { editEntryMatchId, editEntryPlayerId, editEntryWeight, editEntryFishCount } = this.data;
+    const weight = parseFloat(editEntryWeight);
+    if (!Number.isFinite(weight) || weight < 0) {
+      wx.showToast({ title: '请输入有效的重量', icon: 'none' });
+      return;
+    }
+    const fishCount = parseInt(editEntryFishCount, 10) || 0;
+    const res = await callCloud(
+      'matchService',
+      {
+        action: 'updateEntry',
+        matchId: editEntryMatchId,
+        playerId: editEntryPlayerId,
+        weight,
+        fishCount
+      },
+      { loadingText: '保存并重算积分...', silent: true }
+    );
+    if (res && res.ok) {
+      this.closeEditEntryModal();
+      wx.showToast({ title: '已修正并重算', icon: 'success' });
+      this.loadMonth(true);
+    } else if (res && String(res.message || '').includes('未知操作')) {
+      wx.showModal({
+        title: '请先上传云函数 matchService',
+        content: '云端 matchService 还是旧版本，请在微信开发者工具右键 cloudfunctions/matchService →「上传并部署：云端安装依赖」后再修改。',
         showCancel: false
       });
     } else if (res && res.message) {
