@@ -228,9 +228,9 @@
     <view class="card">
       <view class="card-body">
         <view class="mine-action-row">
-          <picker mode="selector" range="{{playerNames}}" value="{{myPlayerIndex}}" bindchange="onSwitchBindPlayer" class="mine-action-col">
-            <view class="mine-act-btn mine-act-outline">切换绑定选手</view>
-          </picker>
+          <view class="mine-action-col mine-act-btn mine-act-outline" bindtap="openSwitchPlayerModal">
+            切换绑定选手
+          </view>
           <view wx:if="{{!isAdmin}}" class="mine-action-col mine-act-btn mine-act-outline" bindtap="handleClaimAdmin">
             管理员验证
           </view>
@@ -241,6 +241,31 @@
       </view>
     </view>
   </block>
+
+  <!-- 弹窗：卡片式切换绑定选手 -->
+  <view wx:if="{{showSwitchPlayerModal}}" class="modal-mask" catchtouchmove="true" bindtap="closeSwitchPlayerModal">
+    <view class="modal-sheet" catchtap="true">
+      <view class="row-between" style="margin-bottom: 16rpx; flex-shrink: 0;">
+        <view class="section-title">切换绑定选手身份</view>
+        <text class="sub-text" bindtap="closeSwitchPlayerModal">关闭</text>
+      </view>
+      <scroll-view scroll-y class="modal-body-scroll">
+        <view class="player-sheet-grid">
+          <view
+            wx:for="{{players}}"
+            wx:key="_id"
+            class="player-sheet-item {{myPlayer && item._id === myPlayer._id ? 'player-sheet-on' : ''}}"
+            data-index="{{index}}"
+            bindtap="onPickSwitchPlayer"
+          >
+            <image wx:if="{{item.avatarUrl}}" class="avatar-circle" style="width: 48rpx; height: 48rpx;" src="{{item.avatarUrl}}" mode="aspectFill" />
+            <view wx:else class="avatar-circle" style="width: 48rpx; height: 48rpx; font-size: 20rpx; background: {{item.avatarColor}};">{{item.avatarText}}</view>
+            <text class="player-sheet-name">{{item.name}}</text>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
 
   <!-- 弹窗：微信头像 & 昵称一键拉取与个人资料编辑 -->
   <view wx:if="{{showEditModal}}" class="modal-mask" catchtouchmove="true" bindtap="closeEditModal">

@@ -126,13 +126,9 @@
       </view>
       <view class="card-body">
         <view class="row-between" style="margin-bottom: 16rpx; gap: 12rpx;">
-          <picker mode="selector" range="{{playerNames}}" value="{{h2hIndexA}}" bindchange="onPickH2HA" style="flex:1;">
-            <view class="h2h-picker">{{h2hStats.nameA}} ▾</view>
-          </picker>
+          <view class="h2h-picker" style="flex:1;" data-side="A" bindtap="openH2HPicker">{{h2hStats.nameA}} ▾</view>
           <text style="font-weight: 800; color: #2563eb; font-size: 24rpx;">VS</text>
-          <picker mode="selector" range="{{playerNames}}" value="{{h2hIndexB}}" bindchange="onPickH2HB" style="flex:1;">
-            <view class="h2h-picker">{{h2hStats.nameB}} ▾</view>
-          </picker>
+          <view class="h2h-picker" style="flex:1;" data-side="B" bindtap="openH2HPicker">{{h2hStats.nameB}} ▾</view>
         </view>
         <view class="profile-stats" style="margin-top: 0;">
           <view class="pstat-item">
@@ -278,6 +274,31 @@
     </view>
   </view>
 
+  <!-- 弹窗：宿敌交手选手卡片选择器 -->
+  <view wx:if="{{showH2HPickerModal}}" class="modal-mask" catchtouchmove="true" bindtap="closeModals">
+    <view class="modal-sheet" catchtap="true">
+      <view class="row-between" style="margin-bottom: 16rpx; flex-shrink: 0;">
+        <view class="section-title">选择交手选手（{{h2hPickerSide === 'A' ? '左侧' : '右侧'}}）</view>
+        <text class="sub-text" bindtap="closeModals">关闭</text>
+      </view>
+      <scroll-view scroll-y class="modal-body-scroll">
+        <view class="player-sheet-grid">
+          <view
+            wx:for="{{players}}"
+            wx:key="_id"
+            class="player-sheet-item {{(h2hPickerSide === 'A' ? h2hIndexA : h2hIndexB) === index ? 'player-sheet-on' : ''}}"
+            data-index="{{index}}"
+            bindtap="onSelectH2HPlayer"
+          >
+            <image wx:if="{{item.avatarUrl}}" class="avatar-circle" style="width: 48rpx; height: 48rpx;" src="{{item.avatarUrl}}" mode="aspectFill" />
+            <view wx:else class="avatar-circle" style="width: 48rpx; height: 48rpx; font-size: 20rpx; background: {{item.avatarColor}};">{{item.avatarText}}</view>
+            <text class="player-sheet-name">{{item.name}}</text>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+
   <!-- 弹窗：新增/编辑选手 -->
   <view wx:if="{{showPlayerModal}}" class="modal-mask" catchtouchmove="true" bindtap="closeModals">
     <view class="modal-sheet" style="{{keyboardHeight > 0 ? 'padding-bottom: ' + (keyboardHeight + 12) + 'px; max-height: 96vh;' : ''}}" catchtap="true">
@@ -288,9 +309,18 @@
       <scroll-view scroll-y class="modal-body-scroll">
         <input class="m-input" adjust-position="{{false}}" placeholder="选手昵称" value="{{pmName}}" data-key="pmName" bindinput="onFieldInput" bindblur="onInputBlur" />
         <input class="m-input" adjust-position="{{false}}" placeholder="头像单字（如：虎）" maxlength="1" value="{{pmAvatar}}" data-key="pmAvatar" bindinput="onFieldInput" bindblur="onInputBlur" />
-        <picker mode="selector" range="{{tierOptions}}" value="{{pmTierIndex}}" bindchange="onTierChange">
-          <view class="m-input">初始段位：{{tierOptions[pmTierIndex]}}</view>
-        </picker>
+        <view class="sub-text" style="margin-bottom: 8rpx;">初始段位</view>
+        <view class="chip-wrap" style="margin-bottom: 12rpx;">
+          <view
+            wx:for="{{tierOptions}}"
+            wx:key="*this"
+            class="chip {{index === pmTierIndex ? 'chip-active' : ''}}"
+            data-index="{{index}}"
+            bindtap="onSelectTierChip"
+          >
+            {{item}}
+          </view>
+        </view>
         <input class="m-input" adjust-position="{{false}}" placeholder="垂钓宣言" value="{{pmMotto}}" data-key="pmMotto" bindinput="onFieldInput" bindblur="onInputBlur" />
         <input class="m-input" adjust-position="{{false}}" placeholder="常用装备" value="{{pmGear}}" data-key="pmGear" bindinput="onFieldInput" bindblur="onInputBlur" />
         <view class="btn-primary" bindtap="savePlayer">保存档案</view>
@@ -333,13 +363,18 @@
       <scroll-view scroll-y class="modal-body-scroll">
         <view class="sub-text" style="margin-bottom: 14rpx;">支持直接粘贴微信群公告（自动识别价格、中文时长、不回鱼、上岸后降价与公告说明）。</view>
 
-      <view class="sub-text" style="margin-bottom: 6rpx;">导入目标钓场</view>
-      <picker mode="selector" range="{{importPondOptions}}" value="{{importTargetIndex}}" bindchange="onImportTargetChange">
-        <view class="m-input row-between">
-          <text style="font-weight: 600; color: #0f172a;">{{importPondOptions[importTargetIndex] || '请选择钓场'}}</text>
-          <text class="sub-text">切换 ▾</text>
+      <view class="sub-text" style="margin-bottom: 8rpx;">导入目标钓场</view>
+      <view class="chip-wrap" style="margin-bottom: 10rpx;">
+        <view
+          wx:for="{{importPondOptions}}"
+          wx:key="*this"
+          class="chip {{index === importTargetIndex ? 'chip-active' : ''}}"
+          data-index="{{index}}"
+          bindtap="onSelectImportTargetChip"
+        >
+          {{item}}
         </view>
-      </picker>
+      </view>
 
       <view wx:if="{{importTargetIndex < ponds.length}}" class="import-mode-bar">
         <view

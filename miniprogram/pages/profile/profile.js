@@ -24,6 +24,8 @@ Page({
     h2hIndexA: 0,
     h2hIndexB: 1,
     h2hStats: null,
+    showH2HPickerModal: false,
+    h2hPickerSide: 'A',
     // 弹窗状态
     showPlayerModal: false,
     editingPlayerId: '',
@@ -266,13 +268,17 @@ Page({
     });
   },
 
-  onPickH2HA(e) {
-    this.setData({ h2hIndexA: Number(e.detail.value) });
-    this.recalcH2H();
+  openH2HPicker(e) {
+    const side = e.currentTarget.dataset.side || 'A';
+    this.setTabBarHidden(true);
+    this.setData({ showH2HPickerModal: true, h2hPickerSide: side });
   },
 
-  onPickH2HB(e) {
-    this.setData({ h2hIndexB: Number(e.detail.value) });
+  onSelectH2HPlayer(e) {
+    const idx = Number(e.currentTarget.dataset.index) || 0;
+    const key = this.data.h2hPickerSide === 'B' ? 'h2hIndexB' : 'h2hIndexA';
+    this.setData({ [key]: idx, showH2HPickerModal: false });
+    this.setTabBarHidden(false);
     this.recalcH2H();
   },
 
@@ -399,8 +405,8 @@ Page({
     this.setData({ [key]: e.detail.value });
   },
 
-  onTierChange(e) {
-    this.setData({ pmTierIndex: Number(e.detail.value) });
+  onSelectTierChip(e) {
+    this.setData({ pmTierIndex: Number(e.currentTarget.dataset.index) || 0 });
   },
 
   async savePlayer() {
@@ -563,8 +569,8 @@ Page({
     this.updateImportPreview(val, this.data.importTargetIndex);
   },
 
-  onImportTargetChange(e) {
-    const idx = Number(e.detail.value);
+  onSelectImportTargetChip(e) {
+    const idx = Number(e.currentTarget.dataset.index) || 0;
     this.setData({ importTargetIndex: idx });
     this.updateImportPreview(this.data.importText, idx);
   },
@@ -1097,6 +1103,7 @@ Page({
       showImportModal: false,
       showRuleModal: false,
       showPondNoticeModal: false,
+      showH2HPickerModal: false,
       editingNotice: false,
       keyboardHeight: 0
     });

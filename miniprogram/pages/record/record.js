@@ -48,6 +48,11 @@ Page({
     receiptFileIds: [],
     showQuickPasteModal: false,
     quickPasteText: '',
+    showPkgSheet: false,
+    pkgSheetTargetId: '', // '' 表示设置顶部默认，否则为具体 playerId
+    pkgSheetTitle: '选择默认钓场与套餐',
+    pkgSheetPondIdx: 0,
+    pkgSheetPkgIdx: 0,
     keyboardHeight: 0
   },
 
@@ -227,6 +232,84 @@ Page({
       fee: pkg ? String(pkg.fee) : this.data.fee,
       durationHours: pkg ? String(pkg.durationHours) : this.data.durationHours
     });
+    this.recalcPreview();
+  },
+
+  openPkgSheet(e) {
+    const targetId = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id) || '';
+    let pondIdx = this.data.selectedPondIndex;
+    let pkgIdx = this.data.selectedPkgIndex;
+    let title = '选择默认钓场与套餐';
+    if (targetId) {
+      const row = this.data.entryRows.find(r => r.playerId === targetId);
+      if (row) {
+        title = `为「${row.name}」选择钓场与套餐`;
+        pondIdx = row.pickerValue ? row.pickerValue[0] : pondIdx;
+        pkgIdx = row.pickerValue ? row.pickerValue[1] : pkgIdx;
+      }
+    }
+    this.setData({
+      showPkgSheet: true,
+      pkgSheetTargetId: targetId,
+      pkgSheetTitle: title,
+      pkgSheetPondIdx: pondIdx,
+      pkgSheetPkgIdx: pkgIdx
+    });
+  },
+
+  closePkgSheet() {
+    this.setData({ showPkgSheet: false });
+  },
+
+  onSheetSelectPond(e) {
+    const idx = Number(e.currentTarget.dataset.index) || 0;
+    const pond = (this.data.ponds || [])[idx];
+    const pkgs = (pond && pond.packages) || [];
+    let defaultPkgIdx = 0;
+    if (pond && String(pond.name || '').includes('天天笑')) {
+      const fourH = pkgs.findIndex(k => Number(k.durationHours) === 4 || String(k.name || '').includes('4小时'));
+      if (fourH >= 0) defaultPkgIdx = fourH;
+    }
+    this.setData({ pkgSheetPondIdx: idx, pkgSheetPkgIdx: defaultPkgIdx });
+  },
+
+  onSheetSelectPkg(e) {
+    const kIdx = Number(e.currentTarget.dataset.index) || 0;
+    const pIdx = this.data.pkgSheetPondIdx;
+    const targetId = this.data.pkgSheetTargetId;
+    const pond = (this.data.ponds || [])[pIdx] || null;
+    const pkgs = (pond && pond.packages) || [];
+    const pkg = pkgs[kIdx] || pkgs[0] || null;
+
+    if (!targetId) {
+      this.setData({
+        showPkgSheet: false,
+        selectedPondIndex: pIdx,
+        selectedPkgIndex: kIdx,
+        defaultMultiRange: [this.data.pondNames, this.buildPkgLabels(pond)],
+        defaultPickerValue: [pIdx, kIdx],
+        currentPond: pond,
+        currentPkg: pkg,
+        fee: pkg ? String(pkg.fee) : this.data.fee,
+        durationHours: pkg ? String(pkg.durationHours) : this.data.durationHours
+      });
+    } else {
+      const isSameAsDefault = pIdx === this.data.selectedPondIndex && kIdx === this.data.selectedPkgIndex;
+      const rows = this.data.entryRows.map(r =>
+        r.playerId === targetId
+          ? {
+              ...r,
+              customPondIdx: isSameAsDefault ? null : pIdx,
+              customPkgIdx: isSameAsDefault ? null : kIdx,
+              manualShangAn: null
+            }
+          : r
+      );
+      this.setData({
+        showPkgSheet: false,
+        entryRows: rows
+      });
+    }
     this.recalcPreview();
   },
 

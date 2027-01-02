@@ -18,6 +18,7 @@ Page({
     recentMatches: [],
     // 微信头像与个人资料编辑弹窗
     showEditModal: false,
+    showSwitchPlayerModal: false,
     keyboardHeight: 0,
     editAvatarPreview: '',
     tempAvatarPath: '',
@@ -273,13 +274,24 @@ Page({
     }
   },
 
-  async onSwitchBindPlayer(e) {
-    const idx = Number(e.detail.value);
+  openSwitchPlayerModal() {
+    this.setTabBarHidden(true);
+    this.setData({ showSwitchPlayerModal: true });
+  },
+
+  closeSwitchPlayerModal() {
+    this.setData({ showSwitchPlayerModal: false });
+    this.setTabBarHidden(false);
+  },
+
+  async onPickSwitchPlayer(e) {
+    const idx = Number(e.currentTarget.dataset.index);
     const target = this.data.players[idx];
+    this.closeSwitchPlayerModal();
     if (!target || (this.data.myPlayer && target._id === this.data.myPlayer._id)) return;
     const res = await callCloud('authService', { action: 'bindPlayer', playerId: target._id }, { loadingText: '切换绑定中...' });
     if (res && res.ok) {
-      wx.showToast({ title: `已切换绑定为「${target.name}」`, icon: 'success' });
+      wx.showToast({ title: `已切换为「${target.name}」`, icon: 'success' });
       this.loadData();
     }
   },

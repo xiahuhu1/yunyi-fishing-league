@@ -19,26 +19,22 @@
         </view>
       </view>
 
-      <picker
+      <view
         wx:if="{{ponds.length > 0}}"
-        mode="multiSelector"
-        range="{{defaultMultiRange}}"
-        value="{{defaultPickerValue}}"
-        bindcolumnchange="onDefaultPickerColumnChange"
-        bindchange="onDefaultPickerChange"
+        class="default-pond-bar"
+        data-id=""
+        bindtap="openPkgSheet"
       >
-        <view class="default-pond-bar">
-          <view style="flex: 1; min-width: 0;">
-            <view class="default-pond-title ellipsis">
-              默认：{{currentPond ? currentPond.name : ''}} · {{currentPkg ? currentPkg.name : ''}}（¥{{fee}}）
-            </view>
-            <view class="sub-text ellipsis" style="margin-top: 2rpx;">
-              上岸线 {{shangAnLineText}} · {{currentPkg ? currentPkg.tiersText : ''}}
-            </view>
+        <view style="flex: 1; min-width: 0;">
+          <view class="default-pond-title ellipsis">
+            默认：{{currentPond ? currentPond.name : ''}} · {{currentPkg ? currentPkg.name : ''}}（¥{{fee}}）
           </view>
-          <text class="player-pkg-act">切换 ▾</text>
+          <view class="sub-text ellipsis" style="margin-top: 2rpx;">
+            上岸线 {{shangAnLineText}} · {{currentPkg ? currentPkg.tiersText : ''}}
+          </view>
         </view>
-      </picker>
+        <text class="player-pkg-act">切换 ▾</text>
+      </view>
     </view>
   </view>
 
@@ -74,21 +70,16 @@
           </view>
         </view>
 
-        <!-- 个人钓场 + 套餐二级联动切换（支持同日跨坑 & 不同时长一次录完） -->
-        <picker
+        <!-- 个人钓场 + 套餐底部抽屉切换（支持同日跨坑 & 不同时长一次录完） -->
+        <view
           wx:if="{{ponds.length > 0}}"
-          mode="multiSelector"
-          range="{{item.multiRange}}"
-          value="{{item.pickerValue}}"
+          class="player-pkg-bar {{item.isCustomized ? 'player-pkg-custom' : ''}}"
           data-id="{{item.playerId}}"
-          bindcolumnchange="onPlayerPickerColumnChange"
-          bindchange="onPlayerPickerChange"
+          bindtap="openPkgSheet"
         >
-          <view class="player-pkg-bar {{item.isCustomized ? 'player-pkg-custom' : ''}}">
-            <text class="player-pkg-text">{{item.effectivePondName}} · {{item.effectivePkgName}}（¥{{item.effectiveFee}}）</text>
-            <text class="player-pkg-act">{{item.isCustomized ? '已单独设 ▾' : '切换 ▾'}}</text>
-          </view>
-        </picker>
+          <text class="player-pkg-text">{{item.effectivePondName}} · {{item.effectivePkgName}}（¥{{item.effectiveFee}}）</text>
+          <text class="player-pkg-act">{{item.isCustomized ? '已单独设 ▾' : '切换 ▾'}}</text>
+        </view>
 
         <!-- 第二行：左右等宽重量与尾数输入框 -->
         <view class="input-grid">
@@ -150,6 +141,45 @@
       <view class="ellipsis" style="font-size: 23rpx; font-weight: 700; color: #1d4ed8; margin-top: 2rpx;">{{stickySummaryText}}</view>
     </view>
     <view class="sticky-submit-btn" bindtap="submitMatch">确认结算</view>
+  </view>
+
+  <!-- 弹窗：优雅卡片式钓场与套餐选择器（一步点选即生效） -->
+  <view wx:if="{{showPkgSheet}}" class="modal-mask" catchtouchmove="true" bindtap="closePkgSheet">
+    <view class="modal-sheet" catchtap="true">
+      <view class="row-between" style="margin-bottom: 16rpx; flex-shrink: 0;">
+        <view class="section-title">{{pkgSheetTitle}}</view>
+        <text class="sub-text" bindtap="closePkgSheet">关闭</text>
+      </view>
+      <scroll-view scroll-y class="modal-body-scroll">
+        <view class="sub-text" style="margin-bottom: 10rpx;">选择黑坑钓场</view>
+        <view class="chip-wrap" style="margin-bottom: 14rpx;">
+          <view
+            wx:for="{{ponds}}"
+            wx:key="_id"
+            class="chip {{index === pkgSheetPondIdx ? 'chip-active' : ''}}"
+            data-index="{{index}}"
+            bindtap="onSheetSelectPond"
+          >
+            {{item.name}}
+          </view>
+        </view>
+
+        <view class="sub-text" style="margin-bottom: 10rpx;">点击套餐直接选定</view>
+        <view
+          wx:for="{{ponds[pkgSheetPondIdx].packages}}"
+          wx:key="id"
+          class="sheet-pkg-card {{index === pkgSheetPkgIdx ? 'sheet-pkg-on' : ''}}"
+          data-index="{{index}}"
+          bindtap="onSheetSelectPkg"
+        >
+          <view class="row-between" style="gap: 12rpx;">
+            <text class="sheet-pkg-name">{{item.name}}</text>
+            <text class="sheet-pkg-price">¥{{item.fee}} / {{item.durationHours}}h</text>
+          </view>
+          <view class="sub-text" style="margin-top: 6rpx;">{{item.tiersText}}</view>
+        </view>
+      </scroll-view>
+    </view>
   </view>
 
   <!-- 弹窗：粘贴文本快录成绩 -->
