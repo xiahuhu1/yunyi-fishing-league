@@ -215,6 +215,34 @@ Page({
     this.loadMonth();
   },
 
+  async onChangeMatchDate(e) {
+    const matchId = e.currentTarget.dataset.id;
+    const newDate = e.detail.value;
+    if (!matchId || !newDate || newDate === this.data.selectedDate) return;
+    const res = await callCloud(
+      'matchService',
+      { action: 'updateDate', matchId, matchDate: newDate },
+      { loadingText: '修改日期并重算...', silent: true }
+    );
+    if (res && res.ok) {
+      const [y, m] = newDate.split('-').map(Number);
+      this.setData({ year: y, month: m, selectedDate: newDate });
+      wx.showToast({
+        title: res.merged ? '已移至该日并合并' : '日期已修改',
+        icon: 'success'
+      });
+      this.loadMonth(true);
+    } else if (res && String(res.message || '').includes('未知操作')) {
+      wx.showModal({
+        title: '请先上传云函数 matchService',
+        content: '云端 matchService 还是旧版本，请在微信开发者工具右键 cloudfunctions/matchService →「上传并部署：云端安装依赖」后再修改日期。',
+        showCancel: false
+      });
+    } else if (res && res.message) {
+      wx.showToast({ title: res.message, icon: 'none' });
+    }
+  },
+
   deleteMatch(e) {
     const matchId = e.currentTarget.dataset.id;
     wx.showModal({

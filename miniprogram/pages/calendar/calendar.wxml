@@ -79,6 +79,9 @@
             <view class="sub-text" wx:if="{{item.packageName}}">{{item.packageName}}{{item.fee ? (' · ¥' + item.fee) : ''}}</view>
           </view>
           <view class="row-center" style="gap: 10rpx; flex-shrink: 0;">
+            <picker wx:if="{{isAdmin}}" mode="date" value="{{item.matchDate}}" data-id="{{item._id}}" bindchange="onChangeMatchDate">
+              <text class="poster-link">改日期</text>
+            </picker>
             <text class="poster-link" data-id="{{item._id}}" bindtap="generateMatchPoster">战报图</text>
             <text wx:if="{{isAdmin}}" class="del-link" data-id="{{item._id}}" bindtap="deleteMatch">删除</text>
           </view>

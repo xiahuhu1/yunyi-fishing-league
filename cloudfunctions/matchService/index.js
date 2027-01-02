@@ -237,6 +237,102 @@ exports.main = async (event) => {
     return { ok: true, matchId, merged, ...summary };
   }
 
+  if (action === 'updateDate') {
+    const newDate = String(event.matchDate || '').trim();
+    if (!matchId || !/^\d{4}-\d{2}-\d{2}$/.test(newDate)) {
+      return { ok: false, message: '缺少有效的比赛 ID 或目标日期' };
+    }
+    const existingRes = await db.collection('matches').doc(matchId).get();
+    const currentMatch = existingRes && existingRes.data;
+    if (!currentMatch) return { ok: false, message: '比赛记录不存在' };
+    if (currentMatch.matchDate === newDate) return { ok: true, merged: false };
+
+    const targetSeasonId = currentMatch.seasonId || (await resolveSeasonId(seasonId));
+    const newTimestamp = new Date(`${newDate}T12:00:00+08:00`).getTime();
+    const now = Date.now();
+
+    // 若目标日期已有同赛季比赛，自动合并为同日唯一日赛；否则直接更新该场日期
+    const targetDayRes = await db.collection('matches')
+      .where({ seasonId: targetSeasonId, matchDate: newDate })
+      .limit(20)
+      .get();
+    const targetDayMatches = (targetDayRes.data || []).filter(m => m._id !== matchId);
+
+    let merged = false;
+    if (targetDayMatches.length > 0) {
+      merged = true;
+      const primary = targetDayMatches.find(m => m.isDailyMerged) || targetDayMatches[0];
+      const allDocs = [...targetDayMatches, currentMatch];
+      const allRecords = [];
+      const allReceiptIds = [];
+      const remarkParts = [];
+      for (const m of allDocs) {
+        if (Array.isArray(m.receiptFileIds)) allReceiptIds.push(...m.receiptFileIds);
+        if (m.remark && !String(m.remark).startsWith('同日') && !String(m.remark).startsWith('单人')) {
+          remarkParts.push(m.remark);
+        }
+        for (const e of m.entries || []) {
+          allRecords.push({
+            playerId: e.playerId,
+            pondId: e.pondId || m.pondId || '',
+            pondName: e.pondName || m.pondName || '黑坑钓场',
+            packageId: e.packageId || m.packageId || '',
+            packageName: e.packageName || m.packageName || '',
+            tiersText: e.tiersText || m.tiersText || '',
+            durationHours: Number(e.durationHours) || Number(m.durationHours) || 4,
+            weight: Number(e.weight) || 0,
+            fishCount: parseInt(e.fishCount, 10) || 0,
+            fee: Number(e.fee) || 0,
+            returnAmount: Number(e.returnAmount) || 0,
+            profit: e.profit !== undefined ? Number(e.profit) : Number(((Number(e.returnAmount) || 0) - (Number(e.fee) || 0)).toFixed(2)),
+            isShangAn: Boolean(e.isShangAn),
+            startTime: m.createdAt || 0,
+            createdAt: m.createdAt || 0
+          });
+          for (const ex of e.extraSessions || []) {
+            allRecords.push({ ...ex, playerId: e.playerId, startTime: m.createdAt || 0, createdAt: m.createdAt || 0 });
+          }
+        }
+      }
+      const agg = aggregateDailySessions(allRecords);
+      const finalRemark = remarkParts.length > 0 ? [...new Set(remarkParts)].join('；') : agg.remark;
+      await db.collection('matches').doc(primary._id).update({
+        data: {
+          pondId: agg.pondId,
+          pondName: agg.pondName,
+          packageId: agg.packageId,
+          packageName: agg.packageName,
+          durationHours: agg.durationHours,
+          fee: agg.fee,
+          tiersText: agg.tiersText,
+          isCrossPond: agg.isCrossPond,
+          isMixedDuration: agg.isMixedDuration,
+          isDailyMerged: true,
+          remark: finalRemark,
+          receiptFileIds: [...new Set(allReceiptIds.filter(Boolean))],
+          entries: agg.entries,
+          updatedAt: now
+        }
+      });
+      for (const m of allDocs) {
+        if (m._id !== primary._id) {
+          await db.collection('matches').doc(m._id).remove();
+        }
+      }
+    } else {
+      await db.collection('matches').doc(matchId).update({
+        data: {
+          matchDate: newDate,
+          matchTimestamp: newTimestamp,
+          updatedAt: now
+        }
+      });
+    }
+
+    const summary = await recomputeSeason(targetSeasonId);
+    return { ok: true, merged, matchDate: newDate, ...summary };
+  }
+
   if (action === 'delete') {
     if (!matchId) return { ok: false, message: '缺少比赛 ID' };
     const existing = await db.collection('matches').doc(matchId).get();
