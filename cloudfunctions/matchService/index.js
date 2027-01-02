@@ -336,8 +336,32 @@ exports.main = async (event) => {
   if (action === 'delete') {
     if (!matchId) return { ok: false, message: '缺少比赛 ID' };
     const existing = await db.collection('matches').doc(matchId).get();
-    const targetSeasonId = existing.data.seasonId || seasonId;
+    const matchDoc = existing && existing.data;
+    if (!matchDoc) return { ok: false, message: '比赛记录不存在' };
+    const targetSeasonId = matchDoc.seasonId || seasonId;
+
     await db.collection('matches').doc(matchId).remove();
+
+    // 同步清理「开钓中」关联到本场比赛的已结算签到记录，避免日历删除后开钓中仍残留「已入榜」卡片
+    const linkedRes = await db.collection('checkins').where({ settledMatchId: matchId }).limit(100).get();
+    const removedIds = new Set();
+    for (const c of linkedRes.data || []) {
+      await db.collection('checkins').doc(c._id).remove();
+      removedIds.add(c._id);
+    }
+    if (matchDoc.matchDate && Array.isArray(matchDoc.entries) && matchDoc.entries.length > 0) {
+      const playerIds = new Set(matchDoc.entries.map(e => e.playerId));
+      const sameDayRes = await db.collection('checkins')
+        .where({ date: matchDoc.matchDate, status: 'reported' })
+        .limit(100)
+        .get();
+      for (const c of sameDayRes.data || []) {
+        if (!removedIds.has(c._id) && c.docType !== 'bet' && c.docType !== 'config' && playerIds.has(c.playerId)) {
+          await db.collection('checkins').doc(c._id).remove();
+        }
+      }
+    }
+
     const summary = await recomputeSeason(targetSeasonId);
     return { ok: true, ...summary };
   }
