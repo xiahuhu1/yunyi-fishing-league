@@ -196,15 +196,9 @@ exports.main = async (event) => {
       return { ok: false, message: '仅管理员可修改地理位置校验开关' };
     }
     const enabled = Boolean(event.enabled);
-    try {
-      await col.doc('league_settings').update({
-        data: { geofenceEnabled: enabled, updatedAt: Date.now() }
-      });
-    } catch (_) {
-      await col.add({
-        data: { _id: 'league_settings', docType: 'config', geofenceEnabled: enabled, updatedAt: Date.now() }
-      });
-    }
+    await col.doc('league_settings').set({
+      data: { docType: 'config', geofenceEnabled: enabled, updatedAt: Date.now() }
+    });
     return { ok: true, geofenceEnabled: enabled };
   }
 
@@ -243,11 +237,9 @@ exports.main = async (event) => {
       .filter(Boolean);
     const unique = [...new Set(list)].slice(0, 12);
     if (unique.length === 0) return { ok: false, message: '至少保留 1 个常用彩头' };
-    try {
-      await col.doc('stake_presets').update({ data: { presets: unique, updatedAt: Date.now() } });
-    } catch (_) {
-      await col.add({ data: { _id: 'stake_presets', docType: 'config', presets: unique, updatedAt: Date.now() } });
-    }
+    await col.doc('stake_presets').set({
+      data: { docType: 'config', presets: unique, updatedAt: Date.now() }
+    });
     return { ok: true, stakePresets: unique };
   }
 
