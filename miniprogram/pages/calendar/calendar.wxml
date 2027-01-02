@@ -79,7 +79,7 @@
             <view class="sub-text" wx:if="{{item.packageName}}">{{item.packageName}}{{item.fee ? (' · ¥' + item.fee) : ''}}</view>
           </view>
           <view class="row-center" style="gap: 10rpx; flex-shrink: 0;">
-            <text wx:if="{{isAdmin}}" class="poster-link" data-id="{{item._id}}" data-date="{{item.matchDate}}" bindtap="openDateSheet">改日期</text>
+            <text wx:if="{{isAdmin}}" class="poster-link" data-matchid="{{item._id}}" bindtap="openEditEntryModal">改数据</text>
             <text class="poster-link" data-id="{{item._id}}" bindtap="generateMatchPoster">战报图</text>
             <text wx:if="{{isAdmin}}" class="del-link" data-id="{{item._id}}" bindtap="deleteMatch">删除</text>
           </view>
@@ -118,7 +118,7 @@
   </view>
 
   <!-- 弹窗：蓝白卡片式修改比赛日期抽屉 -->
-  <view wx:if="{{showDateSheet}}" class="date-sheet-mask" catchtouchmove="true" bindtap="closeDateSheet">
+  <view wx:if="{{showDateSheet}}" class="date-sheet-mask" style="z-index: 110;" catchtouchmove="true" bindtap="closeDateSheet">
     <view class="date-sheet" catchtap="true">
       <view class="row-between" style="margin-bottom: 16rpx;">
         <view class="row-center">
@@ -159,7 +159,7 @@
     </view>
   </view>
 
-  <!-- 弹窗：管理员直接修正单人重量/尾数 -->
+  <!-- 弹窗：管理员统一修改比赛数据（支持切换选手、改重量/尾数、改单人或整场日期） -->
   <view wx:if="{{showEditEntryModal}}" class="date-sheet-mask" catchtouchmove="true" bindtap="closeEditEntryModal">
     <view
       class="date-sheet modal-sheet-flex"
@@ -167,13 +167,43 @@
       catchtap="true"
     >
       <view class="row-between" style="margin-bottom: 16rpx; flex-shrink: 0;">
-        <view class="section-title">修正「{{editEntryPlayerName}}」成绩</view>
+        <view class="section-title">修改比赛数据</view>
         <text class="sub-text" bindtap="closeEditEntryModal">关闭</text>
       </view>
       <scroll-view scroll-y class="modal-body-scroll">
-        <view class="sub-text" style="margin-bottom: 6rpx;">渔获总重量（斤）</view>
+        <view wx:if="{{editEntryMatchEntries.length > 1}}">
+          <view class="sub-text" style="margin-bottom: 8rpx;">选择要修改的选手</view>
+          <view class="chip-wrap" style="margin-bottom: 12rpx;">
+            <view
+              wx:for="{{editEntryMatchEntries}}"
+              wx:key="playerId"
+              class="chip {{item.playerId === editEntryPlayerId ? 'chip-active' : ''}}"
+              data-playerid="{{item.playerId}}"
+              bindtap="onSwitchEditPlayer"
+            >
+              {{item.name}}
+            </view>
+          </view>
+        </view>
+
+        <view class="sub-text" style="margin-bottom: 6rpx;">垂钓日期</view>
+        <view class="cal-input row-between" bindtap="openDateSheetForEdit">
+          <text style="font-weight: 600; color: #0f172a;">{{editEntryDate}}</text>
+          <text style="font-size: 22rpx; color: #2563eb; font-weight: 600;">切换日期 ▾</text>
+        </view>
+
+        <view wx:if="{{editEntryDate !== editEntryOrigDate && editEntryMatchEntries.length > 1}}" class="move-scope-bar">
+          <view class="move-scope-pill {{!editEntryMoveWhole ? 'move-scope-on' : ''}}" data-whole="false" bindtap="onToggleMoveWhole">
+            仅改「{{editEntryPlayerName}}」日期
+          </view>
+          <view class="move-scope-pill {{editEntryMoveWhole ? 'move-scope-on' : ''}}" data-whole="true" bindtap="onToggleMoveWhole">
+            整场 {{editEntryMatchEntries.length}} 人一起改
+          </view>
+        </view>
+
+        <view class="sub-text" style="margin-bottom: 6rpx;">{{editEntryPlayerName}} · 渔获总重量（斤）</view>
         <input class="cal-input" type="digit" adjust-position="{{false}}" value="{{editEntryWeight}}" data-key="editEntryWeight" bindinput="onEditEntryInput" bindblur="onInputBlur" placeholder="请输入重量" />
-        <view class="sub-text" style="margin-bottom: 6rpx;">渔获总尾数（尾）</view>
+        <view class="sub-text" style="margin-bottom: 6rpx;">{{editEntryPlayerName}} · 渔获总尾数（尾）</view>
         <input class="cal-input" type="number" adjust-position="{{false}}" value="{{editEntryFishCount}}" data-key="editEntryFishCount" bindinput="onEditEntryInput" bindblur="onInputBlur" placeholder="请输入尾数" />
         <view class="btn-primary" style="margin-top: 12rpx;" bindtap="saveEditEntry">保存并重算积分与盈亏</view>
       </scroll-view>

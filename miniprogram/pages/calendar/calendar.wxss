@@ -274,3 +274,27 @@
   font-size: 26rpx;
   margin-bottom: 16rpx;
 }
+
+.move-scope-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10rpx;
+  margin-bottom: 16rpx;
+}
+
+.move-scope-pill {
+  text-align: center;
+  padding: 12rpx 8rpx;
+  border-radius: 14rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #475569;
+  background: #f1f5f9;
+  border: 1rpx solid #cbd5e1;
+}
+
+.move-scope-on {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #3b82f6;
+}

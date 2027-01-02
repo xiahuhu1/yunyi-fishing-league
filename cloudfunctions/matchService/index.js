@@ -238,7 +238,7 @@ exports.main = async (event) => {
   }
 
   if (action === 'updateEntry') {
-    const { playerId, weight, fishCount } = event;
+    const { playerId, weight, fishCount, newDate, moveWholeMatch } = event;
     if (!matchId || !playerId) return { ok: false, message: '缺少比赛或选手 ID' };
     const existingRes = await db.collection('matches').doc(matchId).get();
     const matchDoc = existingRes && existingRes.data;
@@ -246,11 +246,14 @@ exports.main = async (event) => {
 
     const safeWeight = Math.max(0, Number(weight) || 0);
     const safeFish = Math.max(0, parseInt(fishCount, 10) || 0);
+    const targetSeasonId = matchDoc.seasonId || (await resolveSeasonId(seasonId));
+    const now = Date.now();
 
     // 读取钓场库用于按套餐重新计算回鱼、盈亏与上岸状态
     const pondsRes = await db.collection('ponds').where({ isActive: true }).limit(100).get();
     const ponds = pondsRes.data || [];
 
+    let updatedPlayerEntry = null;
     const nextEntries = (matchDoc.entries || []).map(e => {
       if (e.playerId !== playerId) return e;
       const dur = Number(e.durationHours) || Number(matchDoc.durationHours) || 4;
@@ -272,8 +275,14 @@ exports.main = async (event) => {
         profit = ev.profit;
         isShangAn = ev.isShangAn;
       }
-      return {
+      updatedPlayerEntry = {
         ...e,
+        pondId: e.pondId || matchDoc.pondId || '',
+        pondName: e.pondName || matchDoc.pondName || '黑坑钓场',
+        packageId: e.packageId || matchDoc.packageId || '',
+        packageName: e.packageName || matchDoc.packageName || '',
+        tiersText: e.tiersText || matchDoc.tiersText || '',
+        durationHours: dur,
         weight: safeWeight,
         weightPerHour: calcWeightPerHour(safeWeight, dur),
         fishCount: safeFish,
@@ -282,15 +291,131 @@ exports.main = async (event) => {
         profit,
         isShangAn
       };
+      return updatedPlayerEntry;
     });
 
-    await db.collection('matches').doc(matchId).update({
-      data: { entries: nextEntries, updatedAt: Date.now() }
-    });
+    if (!updatedPlayerEntry) return { ok: false, message: '未找到该选手记录' };
 
-    const targetSeasonId = matchDoc.seasonId || (await resolveSeasonId(seasonId));
+    const cleanNewDate = String(newDate || '').trim();
+    const dateChanged = /^\d{4}-\d{2}-\d{2}$/.test(cleanNewDate) && cleanNewDate !== matchDoc.matchDate;
+
+    if (!dateChanged) {
+      await db.collection('matches').doc(matchId).update({
+        data: { entries: nextEntries, updatedAt: now }
+      });
+    } else if (moveWholeMatch || nextEntries.length === 1) {
+      // 整场改日期（或本场仅 1 人）
+      const targetDayRes = await db.collection('matches')
+        .where({ seasonId: targetSeasonId, matchDate: cleanNewDate })
+        .limit(20)
+        .get();
+      const targetDayMatches = (targetDayRes.data || []).filter(m => m._id !== matchId);
+
+      if (targetDayMatches.length > 0) {
+        const primary = targetDayMatches.find(m => m.isDailyMerged) || targetDayMatches[0];
+        const allRecords = [];
+        for (const m of targetDayMatches) {
+          for (const e of m.entries || []) {
+            allRecords.push({ ...e, pondId: e.pondId || m.pondId, pondName: e.pondName || m.pondName, durationHours: Number(e.durationHours) || Number(m.durationHours) || 4, startTime: m.createdAt || 0, createdAt: m.createdAt || 0 });
+            for (const ex of e.extraSessions || []) allRecords.push({ ...ex, playerId: e.playerId, startTime: m.createdAt || 0, createdAt: m.createdAt || 0 });
+          }
+        }
+        for (const e of nextEntries) {
+          allRecords.push({ ...e, startTime: now, createdAt: now });
+          for (const ex of e.extraSessions || []) allRecords.push({ ...ex, playerId: e.playerId, startTime: now, createdAt: now });
+        }
+        const agg = aggregateDailySessions(allRecords);
+        await db.collection('matches').doc(primary._id).update({
+          data: {
+            pondId: agg.pondId, pondName: agg.pondName, packageId: agg.packageId, packageName: agg.packageName,
+            durationHours: agg.durationHours, fee: agg.fee, tiersText: agg.tiersText,
+            isCrossPond: agg.isCrossPond, isMixedDuration: agg.isMixedDuration, isDailyMerged: true,
+            remark: agg.remark, entries: agg.entries, updatedAt: now
+          }
+        });
+        await db.collection('matches').doc(matchId).remove();
+        for (const m of targetDayMatches) {
+          if (m._id !== primary._id) await db.collection('matches').doc(m._id).remove();
+        }
+      } else {
+        await db.collection('matches').doc(matchId).update({
+          data: {
+            matchDate: cleanNewDate,
+            matchTimestamp: new Date(`${cleanNewDate}T12:00:00+08:00`).getTime(),
+            entries: nextEntries,
+            updatedAt: now
+          }
+        });
+      }
+    } else {
+      // 仅将该选手单独拆出并移至目标日期，原日期保留其余选手并重聚合
+      const remainRecords = [];
+      for (const e of nextEntries) {
+        if (e.playerId === playerId) continue;
+        remainRecords.push({ ...e, pondId: e.pondId || matchDoc.pondId, pondName: e.pondName || matchDoc.pondName, durationHours: Number(e.durationHours) || Number(matchDoc.durationHours) || 4, startTime: matchDoc.createdAt || 0, createdAt: matchDoc.createdAt || 0 });
+        for (const ex of e.extraSessions || []) remainRecords.push({ ...ex, playerId: e.playerId, startTime: matchDoc.createdAt || 0, createdAt: matchDoc.createdAt || 0 });
+      }
+      const remainAgg = aggregateDailySessions(remainRecords);
+      await db.collection('matches').doc(matchId).update({
+        data: {
+          pondId: remainAgg.pondId, pondName: remainAgg.pondName, packageId: remainAgg.packageId, packageName: remainAgg.packageName,
+          durationHours: remainAgg.durationHours, fee: remainAgg.fee, tiersText: remainAgg.tiersText,
+          isCrossPond: remainAgg.isCrossPond, isMixedDuration: remainAgg.isMixedDuration,
+          remark: remainAgg.remark, entries: remainAgg.entries, updatedAt: now
+        }
+      });
+
+      // 把该选手并入目标日期（若已有场次则合并，否则新建）
+      const movedRecords = [{ ...updatedPlayerEntry, startTime: now, createdAt: now }];
+      for (const ex of updatedPlayerEntry.extraSessions || []) {
+        movedRecords.push({ ...ex, playerId, startTime: now, createdAt: now });
+      }
+      const targetDayRes = await db.collection('matches')
+        .where({ seasonId: targetSeasonId, matchDate: cleanNewDate })
+        .limit(20)
+        .get();
+      const targetDayMatches = targetDayRes.data || [];
+
+      if (targetDayMatches.length > 0) {
+        const primary = targetDayMatches.find(m => m.isDailyMerged) || targetDayMatches[0];
+        const existingTargetRecords = [];
+        for (const m of targetDayMatches) {
+          for (const e of m.entries || []) {
+            existingTargetRecords.push({ ...e, pondId: e.pondId || m.pondId, pondName: e.pondName || m.pondName, durationHours: Number(e.durationHours) || Number(m.durationHours) || 4, startTime: m.createdAt || 0, createdAt: m.createdAt || 0 });
+            for (const ex of e.extraSessions || []) existingTargetRecords.push({ ...ex, playerId: e.playerId, startTime: m.createdAt || 0, createdAt: m.createdAt || 0 });
+          }
+        }
+        const targetAgg = aggregateDailySessions([...existingTargetRecords, ...movedRecords]);
+        await db.collection('matches').doc(primary._id).update({
+          data: {
+            pondId: targetAgg.pondId, pondName: targetAgg.pondName, packageId: targetAgg.packageId, packageName: targetAgg.packageName,
+            durationHours: targetAgg.durationHours, fee: targetAgg.fee, tiersText: targetAgg.tiersText,
+            isCrossPond: targetAgg.isCrossPond, isMixedDuration: targetAgg.isMixedDuration, isDailyMerged: true,
+            remark: targetAgg.remark, entries: targetAgg.entries, updatedAt: now
+          }
+        });
+        for (const m of targetDayMatches) {
+          if (m._id !== primary._id) await db.collection('matches').doc(m._id).remove();
+        }
+      } else {
+        const targetAgg = aggregateDailySessions(movedRecords);
+        await db.collection('matches').add({
+          data: {
+            seasonId: targetSeasonId,
+            matchDate: cleanNewDate,
+            matchTimestamp: new Date(`${cleanNewDate}T12:00:00+08:00`).getTime(),
+            pondId: targetAgg.pondId, pondName: targetAgg.pondName, packageId: targetAgg.packageId, packageName: targetAgg.packageName,
+            durationHours: targetAgg.durationHours, fee: targetAgg.fee, tiersText: targetAgg.tiersText,
+            isCrossPond: targetAgg.isCrossPond, isMixedDuration: targetAgg.isMixedDuration, isDailyMerged: true,
+            remark: targetAgg.remark, receiptFileIds: [], entries: targetAgg.entries,
+            createdBy: OPENID, createdAt: now, updatedAt: now
+          }
+        });
+      }
+    }
+
     const summary = await recomputeSeason(targetSeasonId);
-    return { ok: true, ...summary };
+    return { ok: true, matchDate: dateChanged ? cleanNewDate : matchDoc.matchDate, ...summary };
   }
 
   if (action === 'updateDate') {

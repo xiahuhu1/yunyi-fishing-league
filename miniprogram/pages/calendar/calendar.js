@@ -28,8 +28,12 @@ Page({
     yesterdayDateStr: '',
     showEditEntryModal: false,
     editEntryMatchId: '',
+    editEntryMatchEntries: [],
     editEntryPlayerId: '',
     editEntryPlayerName: '',
+    editEntryDate: '',
+    editEntryOrigDate: '',
+    editEntryMoveWhole: false,
     editEntryWeight: '',
     editEntryFishCount: '',
     keyboardHeight: 0
@@ -282,19 +286,16 @@ Page({
     return cells;
   },
 
-  openDateSheet(e) {
-    const matchId = e.currentTarget.dataset.id;
-    const curDate = e.currentTarget.dataset.date || this.data.selectedDate || getTodayStr();
+  openDateSheetForEdit() {
+    const curDate = this.data.editEntryDate || this.data.selectedDate || getTodayStr();
     const parts = curDate.split('-').map(Number);
     const sheetYear = parts[0] || this.data.year;
     const sheetMonth = parts[1] || this.data.month;
     const todayDateStr = getTodayStr();
     const yd = new Date(Date.now() - 86400 * 1000);
     const yesterdayDateStr = `${yd.getFullYear()}-${String(yd.getMonth() + 1).padStart(2, '0')}-${String(yd.getDate()).padStart(2, '0')}`;
-    this.setTabBarHidden(true);
     this.setData({
       showDateSheet: true,
-      editingMatchId: matchId,
       editingMatchDate: curDate,
       sheetYear,
       sheetMonth,
@@ -306,7 +307,9 @@ Page({
 
   closeDateSheet() {
     this.setData({ showDateSheet: false });
-    this.setTabBarHidden(false);
+    if (!this.data.showEditEntryModal) {
+      this.setTabBarHidden(false);
+    }
   },
 
   shiftSheetMonth(e) {
@@ -322,58 +325,55 @@ Page({
     });
   },
 
-  async onPickSheetDate(e) {
+  onPickSheetDate(e) {
     const newDate = e.currentTarget.dataset.date;
-    const matchId = this.data.editingMatchId;
-    if (!matchId || !newDate) return;
-    if (newDate === this.data.editingMatchDate) {
-      this.closeDateSheet();
-      return;
-    }
-    this.closeDateSheet();
-    const res = await callCloud(
-      'matchService',
-      { action: 'updateDate', matchId, matchDate: newDate },
-      { loadingText: '修改日期并重算...', silent: true }
-    );
-    if (res && res.ok) {
-      const [y, m] = newDate.split('-').map(Number);
-      this.setData({ year: y, month: m, selectedDate: newDate });
-      wx.showToast({
-        title: res.merged ? '已移至该日并合并' : '日期已修改',
-        icon: 'success'
-      });
-      this.loadMonth(true);
-    } else if (res && String(res.message || '').includes('未知操作')) {
-      wx.showModal({
-        title: '请先上传云函数 matchService',
-        content: '云端 matchService 还是旧版本，请在微信开发者工具右键 cloudfunctions/matchService →「上传并部署：云端安装依赖」后再修改日期。',
-        showCancel: false
-      });
-    } else if (res && res.message) {
-      wx.showToast({ title: res.message, icon: 'none' });
-    }
+    if (!newDate) return;
+    this.setData({
+      editEntryDate: newDate,
+      showDateSheet: false
+    });
   },
 
   openEditEntryModal(e) {
     if (!this.data.isAdmin) return;
     const { matchid, playerid } = e.currentTarget.dataset;
     const match = (this.data.selectedDayMatches || []).find(m => m._id === matchid);
-    const entry = match && (match.entries || []).find(en => en.playerId === playerid);
-    if (!entry) return;
+    if (!match || !Array.isArray(match.entries) || match.entries.length === 0) return;
+    const entry = (playerid && match.entries.find(en => en.playerId === playerid)) || match.entries[0];
     this.setTabBarHidden(true);
     this.setData({
       showEditEntryModal: true,
       editEntryMatchId: matchid,
-      editEntryPlayerId: playerid,
+      editEntryMatchEntries: match.entries,
+      editEntryPlayerId: entry.playerId,
+      editEntryPlayerName: entry.name || '',
+      editEntryDate: match.matchDate || this.data.selectedDate,
+      editEntryOrigDate: match.matchDate || this.data.selectedDate,
+      editEntryMoveWhole: false,
+      editEntryWeight: String(entry.weight !== undefined && entry.weight !== null ? entry.weight : ''),
+      editEntryFishCount: String(entry.fishCount !== undefined && entry.fishCount !== null ? entry.fishCount : '')
+    });
+  },
+
+  onSwitchEditPlayer(e) {
+    const pid = e.currentTarget.dataset.playerid;
+    const entry = (this.data.editEntryMatchEntries || []).find(en => en.playerId === pid);
+    if (!entry) return;
+    this.setData({
+      editEntryPlayerId: entry.playerId,
       editEntryPlayerName: entry.name || '',
       editEntryWeight: String(entry.weight !== undefined && entry.weight !== null ? entry.weight : ''),
       editEntryFishCount: String(entry.fishCount !== undefined && entry.fishCount !== null ? entry.fishCount : '')
     });
   },
 
+  onToggleMoveWhole(e) {
+    const whole = e.currentTarget.dataset.whole === 'true';
+    this.setData({ editEntryMoveWhole: whole });
+  },
+
   closeEditEntryModal() {
-    this.setData({ showEditEntryModal: false, keyboardHeight: 0 });
+    this.setData({ showEditEntryModal: false, showDateSheet: false, keyboardHeight: 0 });
     this.setTabBarHidden(false);
   },
 
@@ -383,7 +383,14 @@ Page({
   },
 
   async saveEditEntry() {
-    const { editEntryMatchId, editEntryPlayerId, editEntryWeight, editEntryFishCount } = this.data;
+    const {
+      editEntryMatchId,
+      editEntryPlayerId,
+      editEntryWeight,
+      editEntryFishCount,
+      editEntryDate,
+      editEntryMoveWhole
+    } = this.data;
     const weight = parseFloat(editEntryWeight);
     if (!Number.isFinite(weight) || weight < 0) {
       wx.showToast({ title: '请输入有效的重量', icon: 'none' });
@@ -397,12 +404,19 @@ Page({
         matchId: editEntryMatchId,
         playerId: editEntryPlayerId,
         weight,
-        fishCount
+        fishCount,
+        newDate: editEntryDate,
+        moveWholeMatch: Boolean(editEntryMoveWhole)
       },
       { loadingText: '保存并重算积分...', silent: true }
     );
     if (res && res.ok) {
       this.closeEditEntryModal();
+      const targetDate = res.matchDate || editEntryDate;
+      if (targetDate && targetDate !== this.data.selectedDate) {
+        const [y, m] = targetDate.split('-').map(Number);
+        this.setData({ year: y, month: m, selectedDate: targetDate });
+      }
       wx.showToast({ title: '已修正并重算', icon: 'success' });
       this.loadMonth(true);
     } else if (res && String(res.message || '').includes('未知操作')) {
