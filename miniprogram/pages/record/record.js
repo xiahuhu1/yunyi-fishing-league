@@ -1,5 +1,5 @@
 const app = getApp();
-const { callCloud, getTodayStr } = require('../../utils/cloud');
+const { callCloud, getTodayStr, loadPageCache, savePageCache } = require('../../utils/cloud');
 const {
   getTierInfo,
   DEFAULT_SCORING_RULE,
@@ -60,6 +60,16 @@ Page({
     const todayStr = getTodayStr();
     const yesterdayStr = formatOffsetDate(-1);
     this.setData({ matchDate: todayStr, todayStr, yesterdayStr });
+    // 秒开优化：优先从本地缓存瞬间渲染钓场、选手与赛制，无需等云函数返回
+    const cachedMeta = loadPageCache('record_meta') || loadPageCache('profile');
+    if (cachedMeta && Array.isArray(cachedMeta.ponds) && cachedMeta.ponds.length > 0 && Array.isArray(cachedMeta.players) && cachedMeta.players.length > 0) {
+      const cachedRule = cachedMeta.activeRule || (Array.isArray(cachedMeta.ruleList) && (cachedMeta.ruleList.find(r => r.isActive) || cachedMeta.ruleList[0])) || DEFAULT_SCORING_RULE;
+      this.applyLoadedMeta({
+        ponds: cachedMeta.ponds,
+        players: cachedMeta.players,
+        activeRule: normalizeRule(cachedRule)
+      });
+    }
     this.initForm();
   },
 
@@ -105,7 +115,14 @@ Page({
   },
 
   async initForm() {
-    await app.refreshAuth();
+    // 全部请求并行发起，避免串行等待鉴权导致页面白屏延迟
+    const [, pondRes, playerRes, seasonRes] = await Promise.all([
+      app.refreshAuth(false),
+      callCloud('pondService', { action: 'list' }, { silent: true }).catch(() => null),
+      callCloud('playerService', { action: 'list' }, { silent: true }).catch(() => null),
+      callCloud('seasonService', { action: 'current' }, { silent: true }).catch(() => null)
+    ]);
+
     const user = app.globalData.user || {};
     if (user.role !== 'admin') {
       wx.showModal({
@@ -117,15 +134,23 @@ Page({
       return;
     }
 
-    const [pondRes, playerRes, seasonRes] = await Promise.all([
-      callCloud('pondService', { action: 'list' }, { silent: true }),
-      callCloud('playerService', { action: 'list' }, { silent: true }),
-      callCloud('seasonService', { action: 'current' }, { silent: true }).catch(() => null)
-    ]);
-
     const activeRule = normalizeRule(seasonRes && seasonRes.season && seasonRes.season.scoringRule);
     const ponds = (pondRes && pondRes.ponds) || [];
     const players = (playerRes && playerRes.players) || [];
+    if (ponds.length > 0 && players.length > 0) {
+      savePageCache('record_meta', { ponds, players, activeRule });
+      // 若用户已经在缓存首屏开始输入重量，仅静默刷新规则而不覆盖已输入内容
+      const userHasTyped = (this.data.entryRows || []).some(r => String(r.weight || '').trim() !== '' || String(r.fishCount || '').trim() !== '');
+      if (userHasTyped) {
+        this.setData({ activeRule });
+        this.recalcPreview();
+        return;
+      }
+      this.applyLoadedMeta({ ponds, players, activeRule });
+    }
+  },
+
+  applyLoadedMeta({ ponds, players, activeRule }) {
     const pending = app.globalData.pendingImportData;
     app.globalData.pendingImportData = null;
 
