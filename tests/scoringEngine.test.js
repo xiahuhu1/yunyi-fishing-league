@@ -5,6 +5,7 @@ const {
   aggregateDailySessions,
   parseTiersText,
   parsePondImportLine,
+  parsePondImportText,
   calculateReturnAmount,
   calculateShangAnLine,
   evaluateShangAn,
@@ -588,4 +589,165 @@ test('16. 严格 GPS 电子围栏防作弊校验（围栏内放行、异地被�
   const noLocRes = verifyPondGeofence({ pond, userLat: null, userLng: null });
   assert.equal(noLocRes.ok, false);
   assert.equal(calculateDistanceMeters(30.1812, 120.0825, 30.1812, 120.0825), 0);
+});
+
+test('17. 微信群公告自然文本智能导入（天天笑元旦活动：中文时长、不回鱼、上岸后1元/斤、取消保底与防误建钓场）', () => {
+  const announcement = `@所有人\u2005                                              
+
+               元旦无限回锅特价活动
+
+30元三小时不回鱼
+88元三小时回鱼2元一斤上岸后1元一斤
+118元四小时回鱼2元一斤上岸后1元一斤
+148元五小时回鱼2元一斤上岸后1元一斤
+238元八小时回鱼2元一斤上岸后1元一斤
+
+取消保底，限杆4.5米，在不影响他人的情况下4.5内都可以做钓`;
+
+  // 1) 目标钓场模式：应精准解析为 5 个套餐 + 公告文本，且所有保底归零
+  const res = parsePondImportText(announcement, { targetPondName: '杭州天天笑垂钓基地' });
+  assert.equal(res.mode, 'target');
+  assert.equal(res.packages.length, 5);
+  assert.equal(res.cancelGuarantee, true);
+  assert.match(res.noticeText, /元旦无限回锅特价活动/);
+  assert.match(res.noticeText, /限杆4\.5米/);
+  assert.ok(!res.noticeText.includes('@所有人'));
+
+  // 套餐 1: 30元三小时不回鱼
+  assert.equal(res.packages[0].fee, 30);
+  assert.equal(res.packages[0].durationHours, 3);
+  assert.equal(res.packages[0].returnMode, 'fixed');
+  assert.equal(res.packages[0].fixedRate, 0);
+
+  // 套餐 2: 88元三小时回鱼2元一斤上岸后1元一斤 -> 上岸线 44 斤，分段累进
+  const p88 = res.packages[1];
+  assert.equal(p88.fee, 88);
+  assert.equal(p88.durationHours, 3);
+  assert.equal(p88.returnMode, 'tiered');
+  assert.equal(p88.tierCalcMode, 'progressive');
+  assert.equal(p88.minGuaranteeWeight, 0);
+  assert.equal(calculateShangAnLine(88, p88), 44);
+  // 钓 54 斤 = 44*2 + 10*1 = 98元，上岸赚 10 元
+  const eval88 = evaluateShangAn({ weight: 54, fee: 88, pkg: p88 });
+  assert.equal(eval88.returnAmount, 98);
+  assert.equal(eval88.profit, 10);
+  assert.equal(eval88.isShangAn, true);
+
+  // 套餐 3/4/5 时长与费用校验
+  assert.deepEqual(
+    res.packages.slice(2).map(p => [p.fee, p.durationHours, calculateShangAnLine(p.fee, p)]),
+    [
+      [118, 4, 59],
+      [148, 5, 74],
+      [238, 8, 119]
+    ]
+  );
+
+  // 2) 未选目标钓场（批量模式）时，不带 "|" 的群公告不得被拆成多个误建钓场
+  const batchRes = parsePondImportText(announcement);
+  assert.equal(batchRes.mode, 'batch');
+  assert.equal(batchRes.entries.length, 0);
+  assert.equal(parsePondImportLine('88元三小时回鱼2元一斤上岸后1元一斤'), null);
+});
+
+test('18. 回归测试：红龙水 118元4h 钓获 111.08斤（即使历史套餐 tiers 为空也能从 tiersText 自动恢复回鱼、盈亏与上岸加分）', () => {
+  // 模拟旧版 normalizePackage 导致的 tiers: [] 缺陷快照
+  const brokenPkgSnapshot = {
+    id: 'pkg_ttx_4h_118',
+    name: '4小时 回鱼2元/斤',
+    durationHours: 4,
+    fee: 118,
+    returnMode: 'tiered',
+    tierCalcMode: 'progressive',
+    fixedRate: 0,
+    tiersText: '回鱼2元/斤，上岸(59斤)后1元/斤',
+    tiers: []
+  };
+
+  // 1) parseTiersText 应直接解析该文案
+  const recovered = parseTiersText(brokenPkgSnapshot.tiersText, 118);
+  assert.deepEqual(recovered, [
+    { min: 0, max: 59, rate: 2 },
+    { min: 59, max: null, rate: 1 }
+  ]);
+
+  // 2) calculateShangAnLine 应为 59 斤
+  assert.equal(calculateShangAnLine(118, brokenPkgSnapshot), 59);
+
+  // 3) 111.08 斤回鱼 = 59*2 + (111.08 - 59)*1 = 170.08元，净盈亏 = +52.08元，自动判上岸
+  const ev = evaluateShangAn({ weight: 111.08, fee: 118, pkg: brokenPkgSnapshot });
+  assert.equal(ev.returnAmount, 170.08);
+  assert.equal(ev.profit, 52.08);
+  assert.equal(ev.isShangAn, true);
+
+  // 4) 2人赛（红龙水 111.08斤 vs 恒瑞火 0斤）积分核算：红龙水 名次2分 + 上岸2分 = 4分
+  const { standings } = replaySeason({
+    players: INITIAL_PLAYERS,
+    startTiers: INITIAL_SEASON.startTiers,
+    matches: [
+      {
+        _id: 'm_honglongshui',
+        matchDate: '2027-01-01',
+        durationHours: 4,
+        entries: [
+          {
+            playerId: 'p_honglongshui',
+            weight: 111.08,
+            fishCount: 63,
+            durationHours: 4,
+            fee: 118,
+            returnAmount: ev.returnAmount,
+            profit: ev.profit,
+            isShangAn: ev.isShangAn
+          },
+          {
+            playerId: 'p_hengruihuo',
+            weight: 0,
+            fishCount: 0,
+            durationHours: 4,
+            fee: 118,
+            returnAmount: 0,
+            profit: -118,
+            isShangAn: false
+          }
+        ]
+      }
+    ]
+  });
+
+  const hong = standings.find(s => s.playerId === 'p_honglongshui');
+  const huo = standings.find(s => s.playerId === 'p_hengruihuo');
+  assert.equal(hong.seasonPoints, 4);
+  assert.equal(hong.shangAnCount, 1);
+  assert.equal(hong.totalReturnAmount, 170.08);
+  assert.equal(hong.totalProfit, 52.08);
+  assert.equal(huo.seasonPoints, 1);
+  assert.equal(huo.totalProfit, -118);
+});
+
+test('19. 同日分两次补录不同套餐时长（红龙水4h + 速斗万4h + 五福虎3h）：自动合并为3人赛按时均重排名 5/4/1 分', () => {
+  const batch1 = [
+    { playerId: 'p_honglongshui', pondName: '杭州天天笑垂钓基地', packageName: '4小时 回鱼2元/斤', durationHours: 4, weight: 111.08, fishCount: 63, fee: 118, returnAmount: 170.08, profit: 52.08, isShangAn: true },
+    { playerId: 'p_sudouwan', pondName: '杭州天天笑垂钓基地', packageName: '4小时 回鱼2元/斤', durationHours: 4, weight: 88.77, fishCount: 52, fee: 118, returnAmount: 147.77, profit: 29.77, isShangAn: true }
+  ];
+  const batch2 = [
+    { playerId: 'p_wufuhu', pondName: '杭州天天笑垂钓基地', packageName: '3小时 回鱼2元/斤', durationHours: 3, weight: 29.11, fishCount: 17, fee: 88, returnAmount: 58.22, profit: -29.78, isShangAn: false }
+  ];
+
+  const merged = aggregateDailySessions([...batch1, ...batch2]);
+  assert.equal(merged.entries.length, 3);
+  assert.equal(merged.isMixedDuration, true);
+
+  const { standings } = replaySeason({
+    players: INITIAL_PLAYERS,
+    startTiers: INITIAL_SEASON.startTiers,
+    matches: [{ _id: 'm_20270101', matchDate: '2027-01-01', ...merged }]
+  });
+
+  const hong = standings.find(s => s.playerId === 'p_honglongshui');
+  const wan = standings.find(s => s.playerId === 'p_sudouwan');
+  const hu = standings.find(s => s.playerId === 'p_wufuhu');
+  assert.equal(hong.seasonPoints, 5); // 3人第1(3) + 上岸(2) = 5
+  assert.equal(wan.seasonPoints, 4);  // 3人第2(2) + 上岸(2) = 4
+  assert.equal(hu.seasonPoints, 1);   // 3人第3(1) + 未上岸(0) = 1
 });

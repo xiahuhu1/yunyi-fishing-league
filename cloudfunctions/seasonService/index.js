@@ -4,6 +4,9 @@ const db = cloud.database();
 const {
   DEFAULT_SCORING_RULE,
   normalizeRule,
+  parseTiersText,
+  inferTierCalcMode,
+  evaluateShangAn,
   replaySeason,
   computeCareerStats,
   createNextSeasonConfig
@@ -188,6 +191,120 @@ exports.main = async (event) => {
       ruleSets,
       activeRuleId: activeRule.id,
       scoringRule: activeRule
+    };
+  }
+
+  // 一键修复钓场缺失阶梯档位 + 重新核算本赛季全部比赛的回鱼金额、上岸判定与积分榜
+  if (action === 'recomputeAll') {
+    const userRes = await db.collection('users').where({ openid: OPENID }).get();
+    const user = userRes.data[0];
+    if (!user || user.role !== 'admin') {
+      return { ok: false, message: '仅管理员可执行全赛季积分与盈亏重算' };
+    }
+
+    // 1. 修复 ponds 中可能因旧版导入导致 tiers 为空的阶梯套餐
+    const pondsRes = await db.collection('ponds').where({ isActive: true }).limit(100).get();
+    const pondMap = {};
+    let repairedPonds = 0;
+    for (const pond of pondsRes.data || []) {
+      let changed = false;
+      const fixedPkgs = (pond.packages || []).map(pkg => {
+        if (pkg.returnMode === 'tiered' && (!Array.isArray(pkg.tiers) || pkg.tiers.length === 0) && pkg.tiersText) {
+          const parsed = parseTiersText(pkg.tiersText, Number(pkg.fee) || 0);
+          if (parsed.length > 0) {
+            changed = true;
+            return { ...pkg, tiers: parsed, tierCalcMode: pkg.tierCalcMode || inferTierCalcMode(parsed) };
+          }
+        }
+        return pkg;
+      });
+      if (changed) {
+        await db.collection('ponds').doc(pond._id).update({ data: { packages: fixedPkgs, updatedAt: Date.now() } });
+        repairedPonds++;
+      }
+      pondMap[pond._id] = { ...pond, packages: fixedPkgs };
+    }
+
+    // 2. 获取当前赛季，重新核算每场比赛中受影响的回鱼金额与上岸状态
+    const currRes = await col.where({ isCurrent: true }).limit(1).get();
+    const curr = currRes.data[0];
+    if (!curr) return { ok: false, message: '当前无活跃赛季' };
+    const normalizedSeason = ensureSeasonRules(curr);
+
+    const matchesRes = await db.collection('matches').where({ seasonId: normalizedSeason._id }).limit(1000).get();
+    let repairedEntries = 0;
+
+    function findPkgForRecord(rec, fallbackPondId, fallbackPkgId, fallbackPkgName) {
+      const pid = rec.pondId || fallbackPondId;
+      const pond = pondMap[pid] || Object.values(pondMap).find(p => p.name === rec.pondName);
+      if (!pond) return null;
+      const pkgs = pond.packages || [];
+      const kid = rec.packageId || fallbackPkgId;
+      const kname = rec.packageName || fallbackPkgName;
+      return (
+        pkgs.find(k => k.id === kid) ||
+        pkgs.find(k => k.name === kname) ||
+        pkgs.find(k => Number(k.fee) === Number(rec.fee) && Number(k.durationHours) === Number(rec.durationHours)) ||
+        null
+      );
+    }
+
+    function recalcRecord(rec, fallbackPondId, fallbackPkgId, fallbackPkgName) {
+      const pkg = findPkgForRecord(rec, fallbackPondId, fallbackPkgId, fallbackPkgName);
+      if (!pkg) return { rec, changed: false };
+      const weight = Number(rec.weight) || 0;
+      const fee = Number(rec.fee) || Number(pkg.fee) || 0;
+      const ev = evaluateShangAn({ weight, fee, pkg });
+      const changed =
+        Number(rec.returnAmount) !== ev.returnAmount ||
+        Number(rec.profit) !== ev.profit ||
+        Boolean(rec.isShangAn) !== ev.isShangAn;
+      if (!changed) return { rec, changed: false };
+      repairedEntries++;
+      return {
+        rec: {
+          ...rec,
+          fee,
+          returnAmount: ev.returnAmount,
+          profit: ev.profit,
+          isShangAn: ev.isShangAn
+        },
+        changed: true
+      };
+    }
+
+    for (const m of matchesRes.data || []) {
+      let matchChanged = false;
+      const fixedEntries = (m.entries || []).map(e => {
+        const mainRes = recalcRecord(e, m.pondId, m.packageId, m.packageName);
+        let nextEntry = mainRes.rec;
+        if (mainRes.changed) matchChanged = true;
+        if (Array.isArray(e.extraSessions) && e.extraSessions.length > 0) {
+          const fixedExtras = e.extraSessions.map(ex => {
+            const exRes = recalcRecord(ex, m.pondId, m.packageId, m.packageName);
+            if (exRes.changed) matchChanged = true;
+            return exRes.rec;
+          });
+          nextEntry = { ...nextEntry, extraSessions: fixedExtras };
+        }
+        return nextEntry;
+      });
+      if (matchChanged) {
+        await db.collection('matches').doc(m._id).update({ data: { entries: fixedEntries, updatedAt: Date.now() } });
+      }
+    }
+
+    // 3. 重演全赛季积分榜与生涯账本
+    const summary = await replaySeasonWithRule(normalizedSeason, normalizedSeason.scoringRule);
+    await col.doc(normalizedSeason._id).update({
+      data: { standings: summary.standings, updatedAt: Date.now() }
+    });
+
+    return {
+      ok: true,
+      repairedPonds,
+      repairedEntries,
+      matchCount: summary.matchCount
     };
   }
 

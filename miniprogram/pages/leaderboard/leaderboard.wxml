@@ -65,13 +65,21 @@
     <!-- 趣味荣誉勋章墙（自动评选，有比赛记录时自动展示） -->
     <view wx:if="{{awards.length > 0}}" class="card card-blue">
       <view class="card-header">
-        <text class="section-title">趣味荣誉勋章榜</text>
-        <text class="sub-text">系统自动评选</text>
+        <view class="row-center">
+          <view class="ui-icon i-trophy"></view>
+          <text class="section-title">趣味荣誉勋章榜</text>
+        </view>
+        <text class="sub-text">实时自动评选</text>
       </view>
       <view class="card-body award-grid">
-        <view wx:for="{{awards}}" wx:key="key" class="award-chip">
+        <view wx:for="{{awards}}" wx:key="key" class="award-chip {{item.theme}}">
+          <view class="award-icon">{{item.icon}}</view>
           <view class="award-title">{{item.title}}</view>
-          <view class="award-name">{{item.playerName}}</view>
+          <view class="award-winner row-center">
+            <image wx:if="{{item.avatarUrl}}" class="award-avatar" src="{{item.avatarUrl}}" mode="aspectFill" />
+            <view wx:else class="award-avatar award-avatar-txt" style="background: {{item.avatarColor}};">{{item.avatarText}}</view>
+            <text class="award-name">{{item.playerName}}</text>
+          </view>
           <view class="award-desc">{{item.desc}}</view>
         </view>
       </view>
@@ -134,14 +142,16 @@
       </view>
     </view>
 
-    <!-- 管理员快捷记一场按钮 -->
-    <view wx:if="{{isAdmin}}" class="btn-primary row-center" style="margin-top: 12rpx; justify-content: center;" bindtap="goRecord">
-      <view class="ui-icon i-plus-w"></view>
-      <text>登记一场比赛</text>
-    </view>
-    <view wx:else class="sub-text" style="text-align:center; padding: 12rpx 0;">
+    <!-- 底部提示 -->
+    <view wx:if="{{!isAdmin}}" class="sub-text" style="text-align:center; padding: 12rpx 0;">
       当前为选手模式 · 可在「开钓中」本人签到并上报渔获成绩
     </view>
+  </view>
+
+  <!-- 管理员右下角悬浮快捷「+ 录成绩」按钮（任意滚动位置一键直达） -->
+  <view wx:if="{{isAdmin && !needInit && !showPosterModal && !showBindModal}}" class="fab-record-btn row-center" bindtap="goRecord">
+    <view class="ui-icon ui-icon-sm i-plus-w"></view>
+    <text>录成绩</text>
   </view>
 
   <!-- 隐藏的 Canvas 2D 海报画布 -->

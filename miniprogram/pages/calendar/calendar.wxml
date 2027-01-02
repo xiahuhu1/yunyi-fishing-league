@@ -57,7 +57,10 @@
   <!-- 选中日期出勤详情 -->
   <view class="card card-blue">
     <view class="card-header">
-      <text class="section-title">{{selectedDate}} 出勤详情</text>
+      <view class="row-center">
+        <view class="ui-icon i-history"></view>
+        <text class="section-title">{{selectedDate}} 出勤详情</text>
+      </view>
       <text style="font-size: 22rpx; color: #2563eb; font-weight: 600;">{{selectedDayMatches.length > 0 ? ('共 ' + selectedDayMatches.length + ' 场') : '无出勤记录'}}</text>
     </view>
     <view class="card-body">
@@ -66,8 +69,8 @@
       </view>
 
       <view wx:for="{{selectedDayMatches}}" wx:key="_id" class="match-block">
-        <view class="row-between" style="margin-bottom: 12rpx;">
-          <view>
+        <view class="row-between" style="margin-bottom: 12rpx; gap: 12rpx;">
+          <view style="flex: 1; min-width: 0;">
             <view class="row-center" style="gap: 8rpx; flex-wrap: wrap;">
               <view class="ui-icon ui-icon-sm i-pin"></view>
               <text style="font-size: 26rpx; font-weight: 700;">{{item.pondName}}</text>
@@ -75,25 +78,31 @@
             </view>
             <view class="sub-text" wx:if="{{item.packageName}}">{{item.packageName}}{{item.fee ? (' · ¥' + item.fee) : ''}}</view>
           </view>
-          <view class="row-center" style="gap: 12rpx;">
+          <view class="row-center" style="gap: 10rpx; flex-shrink: 0;">
             <text class="poster-link" data-id="{{item._id}}" bindtap="generateMatchPoster">战报图</text>
             <text wx:if="{{isAdmin}}" class="del-link" data-id="{{item._id}}" bindtap="deleteMatch">删除</text>
           </view>
         </view>
 
         <view wx:for="{{item.entries}}" wx:for-item="entry" wx:key="playerId" class="entry-row">
-          <view class="row-center" style="gap: 12rpx; flex-wrap: wrap;">
-            <image wx:if="{{entry.avatarUrl}}" class="avatar-circle" style="width: 44rpx; height: 44rpx;" src="{{entry.avatarUrl}}" mode="aspectFill" />
-            <view wx:else class="avatar-circle" style="width: 44rpx; height: 44rpx; font-size: 20rpx; background: {{entry.avatarColor}};">
+          <view class="row-center" style="gap: 14rpx; flex: 1; min-width: 0;">
+            <image wx:if="{{entry.avatarUrl}}" class="avatar-circle" style="width: 48rpx; height: 48rpx;" src="{{entry.avatarUrl}}" mode="aspectFill" />
+            <view wx:else class="avatar-circle" style="width: 48rpx; height: 48rpx; font-size: 20rpx; background: {{entry.avatarColor}};">
               {{entry.avatarText}}
             </view>
-            <text style="font-size: 24rpx; font-weight: 700;">{{entry.name}}</text>
-            <text class="sub-text">{{entry.weight}}斤{{entry.fishCount ? (' · ' + entry.fishCount + '尾') : ''}}{{item.isMixedDuration && entry.weightPerHour !== undefined ? (' · ' + entry.weightPerHour + '斤/时(' + (entry.durationHours || 4) + 'h)') : ''}}{{item.isCrossPond && entry.pondName ? (' · ' + entry.pondName) : ''}}</text>
-            <text wx:if="{{entry.extraSessions && entry.extraSessions.length > 0}}" class="badge-blue">同日{{entry.extraSessions.length + 1}}场取最高</text>
-            <text wx:if="{{entry.shangAnPoints > 0}}" class="badge-green">上岸+{{entry.shangAnPoints}}</text>
-            <text wx:if="{{entry.zhanMaPoints > 0}}" class="badge-rose">斩马+{{entry.zhanMaPoints}}</text>
+            <view style="flex: 1; min-width: 0;">
+              <view class="row-center" style="gap: 8rpx; flex-wrap: wrap;">
+                <text style="font-size: 25rpx; font-weight: 700; color: #0f172a;">{{entry.name}}</text>
+                <text wx:if="{{entry.shangAnPoints > 0}}" class="badge-green">上岸+{{entry.shangAnPoints}}</text>
+                <text wx:if="{{entry.zhanMaPoints > 0}}" class="badge-rose">斩马+{{entry.zhanMaPoints}}</text>
+                <text wx:if="{{entry.extraSessions && entry.extraSessions.length > 0}}" class="badge-blue">同日{{entry.extraSessions.length + 1}}场取最高</text>
+              </view>
+              <view class="sub-text" style="margin-top: 4rpx;">
+                {{entry.weight}}斤{{entry.fishCount ? (' · ' + entry.fishCount + '尾') : ''}}{{item.isMixedDuration && entry.weightPerHour !== undefined ? (' · ' + entry.weightPerHour + '斤/时(' + (entry.durationHours || 4) + 'h)') : ''}}{{item.isCrossPond && entry.pondName ? (' · ' + entry.pondName) : ''}}
+              </view>
+            </view>
           </view>
-          <text style="font-size: 26rpx; font-weight: 800; color: #2563eb;">+{{entry.totalPoints}}分</text>
+          <text class="entry-pts">+{{entry.totalPoints}}分</text>
         </view>
       </view>
     </view>

@@ -5,7 +5,8 @@ const {
   computeHeadToHead,
   DEFAULT_SCORING_RULE,
   normalizeRule,
-  buildRuleClauses
+  buildRuleClauses,
+  parsePondImportText
 } = require('../../utils/scoringEngine');
 
 Page({
@@ -15,6 +16,7 @@ Page({
     isSuperAdmin: false,
     myPlayerId: '',
     myPlayerName: '未绑定',
+    geofenceEnabled: false,
     ponds: [],
     players: [],
     playerNames: [],
@@ -41,7 +43,13 @@ Page({
     pkTiersText: '小于40斤/1元 | 40-100斤/2元 | 大于100斤/0元',
 
     showImportModal: false,
-    importText: '余杭金鲤垂钓中心 | 5小时 | 钓费150元 | 小于40斤/1元 | 40-100斤/3元 | 大于100斤/0元',
+    keyboardHeight: 0,
+    importText: '',
+    importPondOptions: [],
+    importTargetIndex: 0,
+    importReplacePackages: true,
+    importUpdateNotice: true,
+    importPreview: null,
 
     // 钓场公告与基础信息详情/编辑弹窗
     showPondNoticeModal: false,
@@ -101,7 +109,39 @@ Page({
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 3, hidden: anyModalOpen });
     }
+    this.bindKeyboardListener();
     this.loadData(false);
+  },
+
+  onHide() {
+    this.unbindKeyboardListener();
+  },
+
+  onUnload() {
+    this.unbindKeyboardListener();
+  },
+
+  bindKeyboardListener() {
+    this.unbindKeyboardListener();
+    if (typeof wx.onKeyboardHeightChange === 'function') {
+      this._kbHandler = res => {
+        const h = Number(res && res.height) || 0;
+        if (h !== this.data.keyboardHeight) {
+          this.setData({ keyboardHeight: h });
+        }
+      };
+      wx.onKeyboardHeightChange(this._kbHandler);
+    }
+  },
+
+  unbindKeyboardListener() {
+    if (this._kbHandler && typeof wx.offKeyboardHeightChange === 'function') {
+      wx.offKeyboardHeightChange(this._kbHandler);
+    }
+    this._kbHandler = null;
+    if (this.data.keyboardHeight !== 0) {
+      this.setData({ keyboardHeight: 0 });
+    }
   },
 
   onPullDownRefresh() {
@@ -110,12 +150,13 @@ Page({
 
   async loadData(forceRefresh = false) {
     const wasAdmin = Boolean(app.globalData.user && app.globalData.user.role === 'admin');
-    const [, pondRes, playerRes, seasonRes, matchRes, initialBoundRes] = await Promise.all([
+    const [, pondRes, playerRes, seasonRes, matchRes, settingsRes, initialBoundRes] = await Promise.all([
       app.refreshAuth(forceRefresh),
       callCloud('pondService', { action: 'list' }, { silent: true, forceRefresh }).catch(() => null),
       callCloud('playerService', { action: 'list' }, { silent: true, forceRefresh }).catch(() => null),
       callCloud('seasonService', { action: 'current' }, { silent: true, forceRefresh }).catch(() => null),
       callCloud('matchService', { action: 'list' }, { silent: true, forceRefresh }).catch(() => null),
+      callCloud('checkinService', { action: 'getSettings' }, { silent: true, forceRefresh }).catch(() => null),
       wasAdmin ? callCloud('authService', { action: 'listBoundUsers' }, { silent: true, forceRefresh }).catch(() => null) : Promise.resolve(null)
     ]);
 
@@ -193,6 +234,7 @@ Page({
       isSuperAdmin: Boolean(user.isSuperAdmin),
       myPlayerId: user.playerId || '',
       myPlayerName: me ? me.name : '未绑定（点击下方选手绑定）',
+      geofenceEnabled: Boolean(settingsRes && settingsRes.geofenceEnabled),
       ponds,
       players,
       playerNames,
@@ -476,8 +518,96 @@ Page({
   },
 
   openImportModal() {
+    const pondOptions = [
+      ...this.data.ponds.map(p => p.name),
+      '按「|」格式批量新建/更新钓场'
+    ];
     this.setTabBarHidden(true);
-    this.setData({ showImportModal: true });
+    this.setData({
+      showImportModal: true,
+      importText: '',
+      importPondOptions: pondOptions,
+      importTargetIndex: 0,
+      importReplacePackages: true,
+      importUpdateNotice: true,
+      importPreview: null
+    });
+  },
+
+  updateImportPreview(text, targetIndex) {
+    const ponds = this.data.ponds || [];
+    const targetPond = ponds[targetIndex] || null;
+    const raw = String(text || '').trim();
+    if (!raw) {
+      this.setData({ importPreview: null });
+      return;
+    }
+    const parsed = parsePondImportText(raw, {
+      targetPondName: targetPond ? targetPond.name : ''
+    });
+    this.setData({
+      importPreview: {
+        isTargetMode: Boolean(targetPond),
+        targetPondName: targetPond ? targetPond.name : '',
+        packages: parsed.packages || [],
+        entries: parsed.entries || [],
+        noticeText: parsed.noticeText || '',
+        cancelGuarantee: Boolean(parsed.cancelGuarantee)
+      }
+    });
+  },
+
+  onImportTextInput(e) {
+    const val = e.detail.value;
+    this.setData({ importText: val });
+    this.updateImportPreview(val, this.data.importTargetIndex);
+  },
+
+  onImportTargetChange(e) {
+    const idx = Number(e.detail.value);
+    this.setData({ importTargetIndex: idx });
+    this.updateImportPreview(this.data.importText, idx);
+  },
+
+  setImportReplaceMode(e) {
+    const replace = e.currentTarget.dataset.replace === 'true';
+    this.setData({ importReplacePackages: replace });
+  },
+
+  onImportUpdateNoticeChange(e) {
+    this.setData({ importUpdateNotice: Boolean(e.detail.value) });
+  },
+
+  deletePond(e) {
+    const pondId = e.currentTarget.dataset.pondid;
+    const pond = this.data.ponds.find(p => p._id === pondId);
+    if (!pond) return;
+    wx.showModal({
+      title: `删除「${pond.name}」？`,
+      content: '删除后该钓场将从列表隐藏，不影响历史已结算的比赛记录。',
+      confirmColor: '#e11d48',
+      confirmText: '确认删除',
+      success: async res => {
+        if (!res.confirm) return;
+        const r = await callCloud(
+          'pondService',
+          { action: 'delete', pondId },
+          { loadingText: '删除钓场中...', silent: true }
+        );
+        if (r && r.ok) {
+          wx.showToast({ title: '已删除钓场', icon: 'success' });
+          this.loadData(true);
+        } else if (r && String(r.message || '').includes('未知操作')) {
+          wx.showModal({
+            title: '请先上传云函数 pondService',
+            content: '云端 pondService 还是旧版本，暂不支持删除钓场与新版导入。请在微信开发者工具左侧右键 cloudfunctions/pondService →「上传并部署：云端安装依赖」，完成后再试。',
+            showCancel: false
+          });
+        } else if (r && r.message) {
+          wx.showToast({ title: r.message, icon: 'none', duration: 2400 });
+        }
+      }
+    });
   },
 
   callPondPhone(e) {
@@ -571,16 +701,58 @@ Page({
   },
 
   async runPondImport() {
+    const {
+      importText,
+      ponds,
+      importTargetIndex,
+      importReplacePackages,
+      importUpdateNotice,
+      importPreview
+    } = this.data;
+
+    if (!String(importText || '').trim()) {
+      wx.showToast({ title: '请先粘贴钓场规则文本', icon: 'none' });
+      return;
+    }
+
+    const targetPond = (ponds || [])[importTargetIndex] || null;
+    if (targetPond) {
+      const count = (importPreview && importPreview.packages && importPreview.packages.length) || 0;
+      if (count === 0) {
+        wx.showToast({ title: '未识别到有效套餐，请检查文本', icon: 'none' });
+        return;
+      }
+    } else {
+      const count = (importPreview && importPreview.entries && importPreview.entries.length) || 0;
+      if (count === 0) {
+        wx.showToast({ title: '批量模式需使用「|」分隔，或先选择目标钓场', icon: 'none', duration: 2600 });
+        return;
+      }
+    }
+
     const res = await callCloud(
       'pondService',
-      { action: 'importText', importText: this.data.importText },
+      {
+        action: 'importText',
+        importText,
+        targetPondId: targetPond ? targetPond._id : '',
+        replacePackages: Boolean(importReplacePackages),
+        updateNotice: Boolean(importUpdateNotice)
+      },
       { loadingText: '解析导入中...' }
     );
     if (res && res.ok) {
-      this.setData({ showImportModal: false });
+      this.setData({ showImportModal: false, importText: '', importPreview: null });
       this.setTabBarHidden(false);
-      wx.showToast({ title: `新增 ${res.added} 个，更新 ${res.updated} 个`, icon: 'none' });
-      this.loadData();
+      if (res.mode === 'target') {
+        wx.showToast({
+          title: `已${res.replaced ? '覆盖' : '追加'} ${res.packageCount} 个套餐`,
+          icon: 'success'
+        });
+      } else {
+        wx.showToast({ title: `新增 ${res.added} 个，更新 ${res.updated} 个`, icon: 'none' });
+      }
+      this.loadData(true);
     }
   },
 
@@ -605,6 +777,34 @@ Page({
       }
     } catch (_) {
       wx.hideLoading();
+    }
+  },
+
+  async onToggleGeofence(e) {
+    const enabled = Boolean(e && e.detail && e.detail.value);
+    const prev = this.data.geofenceEnabled;
+    this.setData({ geofenceEnabled: enabled });
+    const res = await callCloud(
+      'checkinService',
+      { action: 'setGeofenceEnabled', enabled },
+      { loadingText: enabled ? '开启定位校验...' : '关闭定位校验...', silent: true }
+    );
+    if (res && res.ok) {
+      wx.showToast({
+        title: enabled ? '已开启地理位置校验' : '已关闭地理位置校验',
+        icon: 'success'
+      });
+    } else {
+      this.setData({ geofenceEnabled: prev });
+      if (res && String(res.message || '').includes('未知操作')) {
+        wx.showModal({
+          title: '请先上传云函数 checkinService',
+          content: '云端 checkinService 还是旧版本，请在微信开发者工具右键 cloudfunctions/checkinService →「上传并部署：云端安装依赖」后再切换。',
+          showCancel: false
+        });
+      } else {
+        wx.showToast({ title: (res && res.message) || '设置失败', icon: 'none' });
+      }
     }
   },
 
@@ -884,6 +1084,12 @@ Page({
     }
   },
 
+  onInputBlur() {
+    if (this.data.keyboardHeight !== 0) {
+      this.setData({ keyboardHeight: 0 });
+    }
+  },
+
   closeModals() {
     this.setData({
       showPlayerModal: false,
@@ -891,7 +1097,8 @@ Page({
       showImportModal: false,
       showRuleModal: false,
       showPondNoticeModal: false,
-      editingNotice: false
+      editingNotice: false,
+      keyboardHeight: 0
     });
     this.setTabBarHidden(false);
   }

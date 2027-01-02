@@ -117,8 +117,39 @@ function getTierInfo(level) {
  * 示例: "小于40斤/1元 | 40-100斤/2元 | 大于100斤/0元"
  * 也支持固定单价: "固定回鱼 5元/斤" 或 "5元/斤"
  */
-function parseTiersText(text) {
+function parseTiersText(text, fee = 0) {
   if (!text || typeof text !== 'string') return [];
+
+  // 1) 优先识别“回鱼X元/斤，上岸(N斤)后Y元/斤”或“回鱼X元一斤上岸后Y元一斤”分段累进格式
+  const splitWithLine = text.match(
+    /(?:回鱼)?\s*(\d+(?:\.\d+)?)\s*元?\s*(?:一|每|[/／])\s*斤[\s,，;；]*上岸\s*[（(]\s*(\d+(?:\.\d+)?)\s*斤?\s*[)）]\s*后\s*(\d+(?:\.\d+)?)\s*元?\s*(?:一|每|[/／])\s*斤/
+  );
+  if (splitWithLine) {
+    const preRate = parseFloat(splitWithLine[1]);
+    const shangAnWeight = parseFloat(splitWithLine[2]);
+    const postRate = parseFloat(splitWithLine[3]);
+    if (Number.isFinite(preRate) && Number.isFinite(shangAnWeight) && shangAnWeight > 0 && Number.isFinite(postRate)) {
+      return [
+        { min: 0, max: shangAnWeight, rate: preRate },
+        { min: shangAnWeight, max: null, rate: postRate }
+      ];
+    }
+  }
+  const splitNoLine = text.match(
+    /(?:回鱼)?\s*(\d+(?:\.\d+)?)\s*元?\s*(?:一|每|[/／])\s*斤[\s,，;；]*上岸后\s*(\d+(?:\.\d+)?)\s*元?\s*(?:一|每|[/／])\s*斤/
+  );
+  if (splitNoLine && Number(fee) > 0) {
+    const preRate = parseFloat(splitNoLine[1]);
+    const postRate = parseFloat(splitNoLine[2]);
+    if (preRate > 0 && Number.isFinite(postRate)) {
+      const shangAnWeight = Number((Number(fee) / preRate).toFixed(1));
+      return [
+        { min: 0, max: shangAnWeight, rate: preRate },
+        { min: shangAnWeight, max: null, rate: postRate }
+      ];
+    }
+  }
+
   const segments = text.split(/[|｜,，;；]/).map(s => s.trim()).filter(Boolean);
   const parsed = [];
 
@@ -137,22 +168,128 @@ function parseTiersText(text) {
 }
 
 /**
- * 解析手动粘贴的钓场收费文本（每行一条）
- * 示例: "杭州渔丰垂钓园 | 5小时 | 钓费120元 | 小于40斤/1元 | 40-100斤/2元 | 大于100斤/0元"
+ * 将中文数字或阿拉伯数字字符串转为数值（支持如 "三"、"四"、"五"、"八"、"十"、"十二"、"3.5"、"三个半"）
  */
-function parsePondImportLine(line) {
-  if (!line || !line.trim()) return null;
-  const parts = line.split(/[|｜]/).map(s => s.trim()).filter(Boolean);
-  const name = parts[0];
-  if (!name) return null;
+function parseChineseNumber(raw) {
+  if (raw === undefined || raw === null) return NaN;
+  const s = String(raw).trim();
+  if (!s) return NaN;
+  if (/^\d+(?:\.\d+)?$/.test(s)) return parseFloat(s);
 
-  const durMatch = line.match(/(\d+(?:\.\d+)?)\s*小时/);
-  const feeMatch = line.match(/(?:钓费|正钓|票价)\s*(\d+(?:\.\d+)?)/);
-  const fixedRateMatch = line.match(/(?:固定)?回鱼\s*(\d+(?:\.\d+)?)\s*元?\s*[/／]\s*斤/);
+  const digitMap = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  // 处理 "三点五" / "3个半" / "三个半" / "半"
+  if (s === '半') return 0.5;
+  const halfMatch = s.match(/^(\d+|[一二两三四五六七八九十]+)个?半$/);
+  if (halfMatch) {
+    const base = parseChineseNumber(halfMatch[1]);
+    return Number.isFinite(base) ? base + 0.5 : NaN;
+  }
+  const dotMatch = s.match(/^([一二两三四五六七八九十]+)点([零一二两三四五六七八九]+)$/);
+  if (dotMatch) {
+    const intPart = parseChineseNumber(dotMatch[1]);
+    const decPart = dotMatch[2]
+      .split('')
+      .map(ch => (digitMap[ch] !== undefined ? String(digitMap[ch]) : ''))
+      .join('');
+    return Number.isFinite(intPart) && decPart ? parseFloat(`${intPart}.${decPart}`) : NaN;
+  }
+  if (s === '十') return 10;
+  if (s.includes('十')) {
+    const [left, right] = s.split('十');
+    const tens = left ? digitMap[left] : 1;
+    const ones = right ? digitMap[right] : 0;
+    if (tens !== undefined && ones !== undefined) return tens * 10 + ones;
+    return NaN;
+  }
+  if (s.length === 1 && digitMap[s] !== undefined) return digitMap[s];
+  return NaN;
+}
+
+/**
+ * 从单行自然语言或结构化文本中解析黑坑套餐
+ * 支持示例：
+ * - "30元三小时不回鱼"
+ * - "88元三小时回鱼2元一斤上岸后1元一斤"
+ * - "128元3小时保底20斤回鱼2元/斤上岸后1元/斤"
+ * - "5小时 | 钓费150元 | 小于40斤/1元 | 40-100斤/3元 | 大于100斤/0元"
+ */
+function parsePackageFromLine(rawLine, seqIndex = 0) {
+  const line = String(rawLine || '').replace(/[\u2005\u00a0\u3000]+/g, ' ').trim();
+  if (!line) return null;
+
+  // 时长匹配（支持阿拉伯数字与中文数字，如 "3小时"、"三小时"、"3.5h"、"三个半小时"）
+  const durMatch = line.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十]+个?半|[一二两三四五六七八九十]+(?:点[零一二三四五六七八九]+)?)\s*(?:个?小时|钟头|h|H)/);
+  const durationHours = durMatch ? parseChineseNumber(durMatch[1]) : NaN;
+
+  // 钓费匹配（排除 "2元一斤" / "2元/斤" / "2元每斤" 这种回鱼单价）
+  const explicitFeeMatch = line.match(/(?:钓费|正钓|偷驴|票价|鱼票|费用)\s*(\d+(?:\.\d+)?)\s*元?/);
+  const naturalFeeMatch = line.match(/(\d+(?:\.\d+)?)\s*元(?!\s*(?:一|每|[/／])\s*斤)/);
+  const fee = explicitFeeMatch
+    ? parseFloat(explicitFeeMatch[1])
+    : (naturalFeeMatch ? parseFloat(naturalFeeMatch[1]) : NaN);
+
+  const isNoReturn = /不回鱼/.test(line);
   const tiers = parseTiersText(line);
+  const shangAnSplitMatch = line.match(
+    /(?:回鱼)?\s*(\d+(?:\.\d+)?)\s*元?\s*(?:一|每|[/／])\s*斤[\s,，;；]*上岸后\s*(\d+(?:\.\d+)?)\s*元?\s*(?:一|每|[/／])\s*斤/
+  );
+  const fixedRateMatch = line.match(
+    /(?:固定)?回鱼\s*(\d+(?:\.\d+)?)\s*元?\s*(?:一|每|[/／])\s*斤/
+  ) || line.match(/(\d+(?:\.\d+)?)\s*元\s*(?:一|每|[/／])\s*斤/);
+  const guaranteeMatch = line.match(/保底\s*(\d+(?:\.\d+)?)\s*斤/);
+  const minGuaranteeWeight = guaranteeMatch ? parseFloat(guaranteeMatch[1]) : 0;
 
-  const durationHours = durMatch ? parseFloat(durMatch[1]) : 4;
-  const fee = feeMatch ? parseFloat(feeMatch[1]) : 200;
+  const hasReturnInfo = isNoReturn || tiers.length > 0 || Boolean(shangAnSplitMatch) || Boolean(fixedRateMatch);
+  const hasFee = Number.isFinite(fee);
+  const hasDur = Number.isFinite(durationHours) && durationHours > 0;
+
+  // 必须至少命中（钓费+时长）或（钓费+回鱼规则）或（时长+回鱼规则），避免把标题/公告行误判为套餐
+  if (!((hasFee && hasDur) || (hasFee && hasReturnInfo) || (hasDur && hasReturnInfo))) {
+    return null;
+  }
+
+  const finalDuration = hasDur ? durationHours : 4;
+  const finalFee = hasFee ? fee : 0;
+  const id = `pkg_${Date.now()}_${seqIndex}_${Math.floor(Math.random() * 1000)}`;
+
+  if (isNoReturn) {
+    return {
+      id,
+      name: `${finalDuration}小时 练竿不回鱼`,
+      durationHours: finalDuration,
+      fee: finalFee,
+      returnMode: 'fixed',
+      minGuaranteeWeight,
+      fixedRate: 0,
+      tiersText: '固定回鱼 0元/斤（不回鱼）',
+      tiers: []
+    };
+  }
+
+  if (shangAnSplitMatch) {
+    const preRate = parseFloat(shangAnSplitMatch[1]);
+    const postRate = parseFloat(shangAnSplitMatch[2]);
+    if (finalFee > 0 && preRate > 0) {
+      const shangAnWeight = Number((finalFee / preRate).toFixed(1));
+      const splitTiers = [
+        { min: 0, max: shangAnWeight, rate: preRate },
+        { min: shangAnWeight, max: null, rate: postRate }
+      ];
+      const guaranteePrefix = minGuaranteeWeight > 0 ? `保底${minGuaranteeWeight}斤 | ` : '';
+      return {
+        id,
+        name: `${finalDuration}小时 回鱼${preRate}元/斤`,
+        durationHours: finalDuration,
+        fee: finalFee,
+        returnMode: 'tiered',
+        tierCalcMode: 'progressive',
+        minGuaranteeWeight,
+        fixedRate: 0,
+        tiersText: `${guaranteePrefix}回鱼${preRate}元/斤，上岸(${shangAnWeight}斤)后${postRate}元/斤`,
+        tiers: splitTiers
+      };
+    }
+  }
 
   if (tiers.length > 0) {
     const tiersText = tiers
@@ -163,33 +300,118 @@ function parsePondImportLine(line) {
       })
       .join(' | ');
     return {
-      pondName: name,
-      packageData: {
-        id: 'pkg_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-        name: `【导入】${durationHours}小时阶梯回鱼`,
-        durationHours,
-        fee,
-        returnMode: 'tiered',
-        tierCalcMode: inferTierCalcMode(tiers),
-        tiersText,
-        tiers
-      }
+      id,
+      name: `${finalDuration}小时 阶梯回鱼`,
+      durationHours: finalDuration,
+      fee: finalFee,
+      returnMode: 'tiered',
+      tierCalcMode: inferTierCalcMode(tiers),
+      minGuaranteeWeight,
+      fixedRate: 0,
+      tiersText: minGuaranteeWeight > 0 ? `保底${minGuaranteeWeight}斤 | ${tiersText}` : tiersText,
+      tiers
     };
   }
 
   const fixedRate = fixedRateMatch ? parseFloat(fixedRateMatch[1]) : 5;
   return {
+    id,
+    name: `${finalDuration}小时（回鱼${fixedRate}元/斤）`,
+    durationHours: finalDuration,
+    fee: finalFee,
+    returnMode: 'fixed',
+    minGuaranteeWeight,
+    fixedRate,
+    tiersText: minGuaranteeWeight > 0 ? `保底${minGuaranteeWeight}斤 | 固定回鱼 ${fixedRate}元/斤` : `固定回鱼 ${fixedRate}元/斤`,
+    tiers: []
+  };
+}
+
+/**
+ * 解析手动粘贴的钓场收费文本（单行带 | 分隔格式）
+ * 示例: "杭州渔丰垂钓园 | 5小时 | 钓费120元 | 小于40斤/1元 | 40-100斤/2元 | 大于100斤/0元"
+ */
+function parsePondImportLine(line) {
+  if (!line || !line.trim()) return null;
+  const cleaned = String(line).replace(/[\u2005\u00a0\u3000]+/g, ' ').trim();
+  if (!/[|｜]/.test(cleaned)) return null;
+  const parts = cleaned.split(/[|｜]/).map(s => s.trim()).filter(Boolean);
+  const name = parts[0];
+  if (!name || parts.length < 2) return null;
+  const restText = parts.slice(1).join(' | ');
+  const pkg = parsePackageFromLine(restText, 0);
+  if (!pkg) return null;
+  return {
     pondName: name,
-    packageData: {
-      id: 'pkg_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-      name: `【导入】${durationHours}小时（回鱼${fixedRate}元/斤）`,
-      durationHours,
-      fee,
-      returnMode: 'fixed',
-      fixedRate,
-      tiersText: `固定回鱼 ${fixedRate}元/斤`,
-      tiers: []
+    packageData: pkg
+  };
+}
+
+/**
+ * 智能解析整段粘贴文本（支持微信群公告自然文本 & 传统 | 分隔批量行）
+ * @param {string} text
+ * @param {Object} [options] - { targetPondName?: string }
+ * @returns {{ mode: 'target'|'batch', packages: Array, entries: Array, noticeLines: Array, noticeText: string, cancelGuarantee: boolean }}
+ */
+function parsePondImportText(text, options = {}) {
+  const targetPondName = String(options.targetPondName || '').trim();
+  const rawLines = String(text || '')
+    .split(/\r?\n/)
+    .map(s => s.replace(/[\u2005\u00a0\u3000]+/g, ' ').trim())
+    .filter(Boolean);
+
+  const packages = [];
+  const entries = [];
+  const noticeLines = [];
+  let cancelGuarantee = false;
+
+  rawLines.forEach((line, idx) => {
+    // 忽略纯 @所有人 / @全体成员 行
+    if (/^@(?:所有人|全体成员)\s*$/.test(line)) return;
+
+    if (/取消保底/.test(line)) {
+      cancelGuarantee = true;
     }
+
+    // 1) 优先尝试带 "|" 的结构化行
+    const pipeParsed = parsePondImportLine(line);
+    if (pipeParsed) {
+      packages.push(pipeParsed.packageData);
+      entries.push({
+        pondName: targetPondName || pipeParsed.pondName,
+        packageData: pipeParsed.packageData
+      });
+      return;
+    }
+
+    // 2) 尝试自然语言套餐行（如 "88元三小时回鱼2元一斤上岸后1元一斤"）
+    const pkg = parsePackageFromLine(line, idx);
+    if (pkg) {
+      packages.push(pkg);
+      if (targetPondName) {
+        entries.push({ pondName: targetPondName, packageData: pkg });
+      }
+      return;
+    }
+
+    // 3) 其余文本归类为公告/规则说明行
+    noticeLines.push(line);
+  });
+
+  // 若公告明确声明“取消保底”，确保所有未单独标保底的套餐保底归零
+  if (cancelGuarantee) {
+    packages.forEach(p => {
+      if (!p.minGuaranteeWeight) p.minGuaranteeWeight = 0;
+    });
+  }
+
+  return {
+    mode: targetPondName ? 'target' : 'batch',
+    packages,
+    entries,
+    noticeLines,
+    noticeText: noticeLines.join('\n'),
+    cancelGuarantee
   };
 }
 
@@ -211,6 +433,20 @@ function inferTierCalcMode(tiers) {
 }
 
 /**
+ * 从套餐对象中解析出有效的阶梯档位（兼容历史数据 tiers 为空但 tiersText 完整的场景）
+ */
+function resolveEffectiveTiers(pkg, fallbackFee = 0) {
+  if (!pkg) return [];
+  if (Array.isArray(pkg.tiers) && pkg.tiers.length > 0) {
+    return pkg.tiers;
+  }
+  if (pkg.tiersText && typeof pkg.tiersText === 'string') {
+    return parseTiersText(pkg.tiersText, Number(pkg.fee) || Number(fallbackFee) || 0);
+  }
+  return [];
+}
+
+/**
  * 计算回鱼金额（支持固定单价 + 阶梯回鱼：达标全额封顶 / 分段累进 + 保底斤数）
  */
 function calculateReturnAmount(weight, pkg) {
@@ -226,7 +462,8 @@ function calculateReturnAmount(weight, pkg) {
     return { amount: 0, appliedRate: 0, capped: false, effectiveWeight: 0, guaranteed: false };
   }
 
-  if (pkg.returnMode === 'fixed' || !pkg.tiers || pkg.tiers.length === 0) {
+  const effectiveTiers = resolveEffectiveTiers(pkg);
+  if (pkg.returnMode === 'fixed' || effectiveTiers.length === 0) {
     const rate = Number(pkg.fixedRate) || 0;
     return {
       amount: Number((w * rate).toFixed(2)),
@@ -237,7 +474,7 @@ function calculateReturnAmount(weight, pkg) {
     };
   }
 
-  const tiers = [...pkg.tiers].sort((a, b) => a.min - b.min);
+  const tiers = [...effectiveTiers].sort((a, b) => a.min - b.min);
   const calcMode = pkg.tierCalcMode || inferTierCalcMode(tiers);
 
   if (calcMode === 'progressive') {
@@ -298,12 +535,14 @@ function calculateReturnAmount(weight, pkg) {
 function calculateShangAnLine(fee, pkg) {
   const f = Number(fee) || 0;
   if (f <= 0 || !pkg) return 0;
-  if (pkg.returnMode === 'fixed' || !pkg.tiers || pkg.tiers.length === 0) {
+  const effectiveTiers = resolveEffectiveTiers(pkg, f);
+  if (pkg.returnMode === 'fixed' || effectiveTiers.length === 0) {
     const rate = Number(pkg.fixedRate) || 0;
     return rate > 0 ? Number((f / rate).toFixed(1)) : null;
   }
+  const resolvedPkg = { ...pkg, tiers: effectiveTiers };
   for (let w = 0.5; w <= 500; w += 0.5) {
-    if (calculateReturnAmount(w, pkg).amount >= f) {
+    if (calculateReturnAmount(w, resolvedPkg).amount >= f) {
       return Number(w.toFixed(1));
     }
   }
@@ -1039,7 +1278,10 @@ module.exports = {
   getTierInfo,
   parseTiersText,
   inferTierCalcMode,
+  parseChineseNumber,
+  parsePackageFromLine,
   parsePondImportLine,
+  parsePondImportText,
   calculateReturnAmount,
   calculateShangAnLine,
   evaluateShangAn,

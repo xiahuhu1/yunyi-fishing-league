@@ -18,13 +18,33 @@
 
   <!-- 3 子标签切换 -->
   <view class="subtab-bar">
-    <view class="subtab-item {{subTab === 'ponds' ? 'subtab-on' : ''}}" data-tab="ponds" bindtap="switchSubTab">黑坑钓场</view>
-    <view class="subtab-item {{subTab === 'players' ? 'subtab-on' : ''}}" data-tab="players" bindtap="switchSubTab">选手档案</view>
-    <view class="subtab-item {{subTab === 'rules' ? 'subtab-on' : ''}}" data-tab="rules" bindtap="switchSubTab">赛制规则</view>
+    <view class="subtab-item {{subTab === 'ponds' ? 'subtab-on' : ''}}" data-tab="ponds" bindtap="switchSubTab">
+      <view class="subtab-ico {{subTab === 'ponds' ? 'i-tab-pin-w' : 'i-tab-pin-g'}}"></view>
+      <text>黑坑钓场</text>
+    </view>
+    <view class="subtab-item {{subTab === 'players' ? 'subtab-on' : ''}}" data-tab="players" bindtap="switchSubTab">
+      <view class="subtab-ico {{subTab === 'players' ? 'i-tab-users-w' : 'i-tab-users-g'}}"></view>
+      <text>选手档案</text>
+    </view>
+    <view class="subtab-item {{subTab === 'rules' ? 'subtab-on' : ''}}" data-tab="rules" bindtap="switchSubTab">
+      <view class="subtab-ico {{subTab === 'rules' ? 'i-tab-doc-w' : 'i-tab-doc-g'}}"></view>
+      <text>赛制规则</text>
+    </view>
   </view>
 
   <!-- 子页 1：黑坑钓场收费与阶梯回鱼库 -->
   <view wx:if="{{subTab === 'ponds'}}">
+    <view wx:if="{{isAdmin}}" class="rule-switch-row" style="background: #ffffff; margin-bottom: 14rpx;">
+      <view style="flex: 1; min-width: 0;">
+        <view class="row-center">
+          <view class="ui-icon ui-icon-sm i-pin"></view>
+          <text style="font-size: 25rpx; font-weight: 700; color: #0f172a;">开启地理位置校验</text>
+        </view>
+        <view class="sub-text" style="margin-top: 4rpx;">{{geofenceEnabled ? '已开启：开机签到需在钓场围栏范围内' : '已关闭（默认）：直接允许开机签到，不校验距离'}}</view>
+      </view>
+      <switch class="compact-switch" checked="{{geofenceEnabled}}" color="#2563eb" bindchange="onToggleGeofence" />
+    </view>
+
     <view wx:if="{{isAdmin}}" class="row-between" style="margin-bottom: 14rpx; gap: 12rpx;">
       <view class="btn-outline row-center" style="flex:1; justify-content: center;" bindtap="openImportModal">
         <view class="ui-icon ui-icon-sm i-upload"></view>
@@ -40,7 +60,8 @@
       <view class="card-body">
         <view style="margin-bottom: 14rpx;">
           <view class="row-between" style="gap: 10rpx;">
-            <view class="row-center" style="gap: 10rpx; flex: 1; min-width: 0; flex-wrap: wrap;">
+            <view class="row-center" style="gap: 8rpx; flex: 1; min-width: 0; flex-wrap: wrap;">
+              <view class="ui-icon i-pin" style="margin-right: 0;"></view>
               <text class="section-title">{{item.name}}</text>
               <view
                 wx:if="{{isAdmin}}"
@@ -58,19 +79,20 @@
                 class="pond-notice-btn"
                 data-pondid="{{item._id}}"
                 bindtap="openPondNoticeModal"
-              >
-                公告
-              </view>
-              <view wx:if="{{isAdmin}}" class="btn-outline" style="padding: 10rpx 16rpx; font-size: 22rpx;" data-pondid="{{item._id}}" bindtap="openPkgModal">加套餐</view>
+              ><text>公告</text></view>
+              <view wx:if="{{isAdmin}}" class="pond-add-btn" data-pondid="{{item._id}}" bindtap="openPkgModal"><text>加套餐</text></view>
             </view>
           </view>
           <view class="row-center sub-text" style="margin-top: 8rpx; gap: 6rpx; align-items: flex-start;" data-pondid="{{item._id}}" bindtap="openPondMapNav">
             <view class="ui-icon ui-icon-sm i-pin-gray" style="margin-top: 4rpx; flex-shrink: 0;"></view>
             <text style="flex: 1; line-height: 1.45;">{{item.address || item.district}}</text>
           </view>
-          <view class="row-center sub-text" style="margin-top: 4rpx; flex-wrap: wrap; gap: 14rpx;">
-            <text>营业 {{item.openHours}}</text>
-            <text wx:if="{{item.phone}}" class="pond-phone" data-phone="{{item.phone}}" bindtap="callPondPhone">电话 {{item.phone}}</text>
+          <view class="row-between sub-text" style="margin-top: 4rpx; gap: 12rpx;">
+            <view class="row-center" style="flex-wrap: wrap; gap: 14rpx; flex: 1;">
+              <text>营业 {{item.openHours}}</text>
+              <text wx:if="{{item.phone}}" class="pond-phone" data-phone="{{item.phone}}" bindtap="callPondPhone">电话 {{item.phone}}</text>
+            </view>
+            <text wx:if="{{isAdmin}}" class="pkg-act-del" style="flex-shrink: 0;" data-pondid="{{item._id}}" bindtap="deletePond">删除钓场</text>
           </view>
         </view>
 
@@ -96,7 +118,10 @@
     <!-- 宿敌交手战绩卡片（H2H） -->
     <view wx:if="{{players.length >= 2 && h2hStats}}" class="card card-blue">
       <view class="card-header">
-        <text class="section-title">宿敌交手战绩（掐鱼 H2H）</text>
+        <view class="row-center">
+          <view class="ui-icon i-bolt"></view>
+          <text class="section-title">宿敌交手战绩（掐鱼 H2H）</text>
+        </view>
         <text class="sub-text">共交手 {{h2hStats.meetings}} 场</text>
       </view>
       <view class="card-body">
@@ -254,53 +279,158 @@
   </view>
 
   <!-- 弹窗：新增/编辑选手 -->
-  <view wx:if="{{showPlayerModal}}" class="modal-mask" bindtap="closeModals">
-    <view class="modal-sheet" catchtap="true">
-      <view class="section-title" style="margin-bottom: 20rpx;">{{editingPlayerId ? '编辑选手档案' : '新增选手档案'}}</view>
-      <input class="m-input" placeholder="选手昵称" value="{{pmName}}" data-key="pmName" bindinput="onFieldInput" />
-      <input class="m-input" placeholder="头像单字（如：虎）" maxlength="1" value="{{pmAvatar}}" data-key="pmAvatar" bindinput="onFieldInput" />
-      <picker mode="selector" range="{{tierOptions}}" value="{{pmTierIndex}}" bindchange="onTierChange">
-        <view class="m-input">初始段位：{{tierOptions[pmTierIndex]}}</view>
-      </picker>
-      <input class="m-input" placeholder="垂钓宣言" value="{{pmMotto}}" data-key="pmMotto" bindinput="onFieldInput" />
-      <input class="m-input" placeholder="常用装备" value="{{pmGear}}" data-key="pmGear" bindinput="onFieldInput" />
-      <view class="btn-primary" bindtap="savePlayer">保存档案</view>
+  <view wx:if="{{showPlayerModal}}" class="modal-mask" catchtouchmove="true" bindtap="closeModals">
+    <view class="modal-sheet" style="{{keyboardHeight > 0 ? 'padding-bottom: ' + (keyboardHeight + 12) + 'px; max-height: 96vh;' : ''}}" catchtap="true">
+      <view class="row-between" style="margin-bottom: 16rpx; flex-shrink: 0;">
+        <view class="section-title">{{editingPlayerId ? '编辑选手档案' : '新增选手档案'}}</view>
+        <text class="sub-text" bindtap="closeModals">关闭</text>
+      </view>
+      <scroll-view scroll-y class="modal-body-scroll">
+        <input class="m-input" adjust-position="{{false}}" placeholder="选手昵称" value="{{pmName}}" data-key="pmName" bindinput="onFieldInput" bindblur="onInputBlur" />
+        <input class="m-input" adjust-position="{{false}}" placeholder="头像单字（如：虎）" maxlength="1" value="{{pmAvatar}}" data-key="pmAvatar" bindinput="onFieldInput" bindblur="onInputBlur" />
+        <picker mode="selector" range="{{tierOptions}}" value="{{pmTierIndex}}" bindchange="onTierChange">
+          <view class="m-input">初始段位：{{tierOptions[pmTierIndex]}}</view>
+        </picker>
+        <input class="m-input" adjust-position="{{false}}" placeholder="垂钓宣言" value="{{pmMotto}}" data-key="pmMotto" bindinput="onFieldInput" bindblur="onInputBlur" />
+        <input class="m-input" adjust-position="{{false}}" placeholder="常用装备" value="{{pmGear}}" data-key="pmGear" bindinput="onFieldInput" bindblur="onInputBlur" />
+        <view class="btn-primary" bindtap="savePlayer">保存档案</view>
+      </scroll-view>
     </view>
   </view>
 
   <!-- 弹窗：新增/编辑钓场套餐 -->
-  <view wx:if="{{showPkgModal}}" class="modal-mask" bindtap="closeModals">
-    <view class="modal-sheet" catchtap="true">
-      <view class="section-title" style="margin-bottom: 20rpx;">{{editingPkgId ? '编辑钓场套餐与回鱼标准' : '新增钓场套餐与阶梯回鱼标准'}}</view>
-      <view class="sub-text" style="margin-bottom: 6rpx;">套餐名称</view>
-      <input class="m-input" placeholder="如：【随到随钓】最高回鱼2元/斤" value="{{pkName}}" data-key="pkName" bindinput="onFieldInput" />
-      <view class="sub-text" style="margin-bottom: 6rpx;">垂钓时长（小时）</view>
-      <input class="m-input" type="digit" placeholder="如：5" value="{{pkHours}}" data-key="pkHours" bindinput="onFieldInput" />
-      <view class="sub-text" style="margin-bottom: 6rpx;">鱼票钓费（元）</view>
-      <input class="m-input" type="digit" placeholder="如：120" value="{{pkFee}}" data-key="pkFee" bindinput="onFieldInput" />
-      <view class="sub-text" style="margin-bottom: 6rpx;">回鱼标准（固定如「固定回鱼 5元/斤」，阶梯如「小于40斤/1元 | 40-100斤/2元 | 大于100斤/0元」）</view>
-      <input class="m-input" placeholder="填写固定单价或阶梯回鱼规则" value="{{pkTiersText}}" data-key="pkTiersText" bindinput="onFieldInput" />
-      <view class="btn-primary" bindtap="savePackage">保存套餐</view>
+  <view wx:if="{{showPkgModal}}" class="modal-mask" catchtouchmove="true" bindtap="closeModals">
+    <view class="modal-sheet" style="{{keyboardHeight > 0 ? 'padding-bottom: ' + (keyboardHeight + 12) + 'px; max-height: 96vh;' : ''}}" catchtap="true">
+      <view class="row-between" style="margin-bottom: 16rpx; flex-shrink: 0;">
+        <view class="section-title">{{editingPkgId ? '编辑钓场套餐与回鱼标准' : '新增钓场套餐与阶梯回鱼标准'}}</view>
+        <text class="sub-text" bindtap="closeModals">关闭</text>
+      </view>
+      <scroll-view scroll-y class="modal-body-scroll">
+        <view class="sub-text" style="margin-bottom: 6rpx;">套餐名称</view>
+        <input class="m-input" adjust-position="{{false}}" placeholder="如：【随到随钓】最高回鱼2元/斤" value="{{pkName}}" data-key="pkName" bindinput="onFieldInput" bindblur="onInputBlur" />
+        <view class="sub-text" style="margin-bottom: 6rpx;">垂钓时长（小时）</view>
+        <input class="m-input" adjust-position="{{false}}" type="digit" placeholder="如：5" value="{{pkHours}}" data-key="pkHours" bindinput="onFieldInput" bindblur="onInputBlur" />
+        <view class="sub-text" style="margin-bottom: 6rpx;">鱼票钓费（元）</view>
+        <input class="m-input" adjust-position="{{false}}" type="digit" placeholder="如：120" value="{{pkFee}}" data-key="pkFee" bindinput="onFieldInput" bindblur="onInputBlur" />
+        <view class="sub-text" style="margin-bottom: 6rpx;">回鱼标准（固定如「固定回鱼 5元/斤」，阶梯如「小于40斤/1元 | 40-100斤/2元 | 大于100斤/0元」）</view>
+        <input class="m-input" adjust-position="{{false}}" placeholder="填写固定单价或阶梯回鱼规则" value="{{pkTiersText}}" data-key="pkTiersText" bindinput="onFieldInput" bindblur="onInputBlur" />
+        <view class="btn-primary" bindtap="savePackage">保存套餐</view>
+      </scroll-view>
     </view>
   </view>
 
-  <!-- 弹窗：粘贴文本批量导入钓场 -->
-  <view wx:if="{{showImportModal}}" class="modal-mask" bindtap="closeModals">
-    <view class="modal-sheet" catchtap="true">
-      <view class="section-title" style="margin-bottom: 12rpx;">粘贴文本导入钓场收费与回鱼标准</view>
-      <view class="sub-text" style="margin-bottom: 16rpx;">每行一条，支持固定单价或阶梯回鱼自动解析：</view>
-      <textarea class="m-textarea" value="{{importText}}" data-key="importText" bindinput="onFieldInput" />
-      <view class="btn-success" style="margin-top: 20rpx;" bindtap="runPondImport">一键解析导入</view>
+  <!-- 弹窗：粘贴文本智能导入钓场套餐与公告 -->
+  <view wx:if="{{showImportModal}}" class="modal-mask" catchtouchmove="true" bindtap="closeModals">
+    <view
+      class="modal-sheet"
+      style="{{keyboardHeight > 0 ? 'padding-bottom: ' + (keyboardHeight + 12) + 'px; max-height: 96vh;' : ''}}"
+      catchtap="true"
+    >
+      <view class="row-between" style="margin-bottom: 12rpx; flex-shrink: 0;">
+        <view class="section-title">粘贴文本导入钓场规则</view>
+        <text class="sub-text" bindtap="closeModals">关闭</text>
+      </view>
+      <scroll-view scroll-y class="modal-body-scroll">
+        <view class="sub-text" style="margin-bottom: 14rpx;">支持直接粘贴微信群公告（自动识别价格、中文时长、不回鱼、上岸后降价与公告说明）。</view>
+
+      <view class="sub-text" style="margin-bottom: 6rpx;">导入目标钓场</view>
+      <picker mode="selector" range="{{importPondOptions}}" value="{{importTargetIndex}}" bindchange="onImportTargetChange">
+        <view class="m-input row-between">
+          <text style="font-weight: 600; color: #0f172a;">{{importPondOptions[importTargetIndex] || '请选择钓场'}}</text>
+          <text class="sub-text">切换 ▾</text>
+        </view>
+      </picker>
+
+      <view wx:if="{{importTargetIndex < ponds.length}}" class="import-mode-bar">
+        <view
+          class="import-mode-pill {{importReplacePackages ? 'import-mode-on' : ''}}"
+          data-replace="true"
+          bindtap="setImportReplaceMode"
+        >
+          覆盖替换原套餐
+        </view>
+        <view
+          class="import-mode-pill {{!importReplacePackages ? 'import-mode-on' : ''}}"
+          data-replace="false"
+          bindtap="setImportReplaceMode"
+        >
+          追加到原套餐
+        </view>
+      </view>
+
+      <textarea
+        class="m-textarea"
+        style="height: 220rpx;"
+        maxlength="2000"
+        fixed="{{true}}"
+        adjust-position="{{false}}"
+        placeholder="直接粘贴微信群公告，如：\n30元三小时不回鱼\n88元三小时回鱼2元一斤上岸后1元一斤\n取消保底，限杆4.5米"
+        value="{{importText}}"
+        bindinput="onImportTextInput"
+        bindblur="onInputBlur"
+      />
+
+      <!-- 实时解析预览 -->
+      <view wx:if="{{importPreview}}" class="import-preview-box">
+        <view wx:if="{{importPreview.isTargetMode && importPreview.packages.length > 0}}">
+          <view class="row-between" style="margin-bottom: 10rpx;">
+            <text style="font-size: 23rpx; font-weight: 700; color: #059669;">已识别 {{importPreview.packages.length}} 个套餐</text>
+            <text class="sub-text">将{{importReplacePackages ? '覆盖' : '追加到'}}「{{importPreview.targetPondName}}」</text>
+          </view>
+          <view wx:for="{{importPreview.packages}}" wx:key="id" class="import-preview-item">
+            <view class="row-between">
+              <text style="font-size: 23rpx; font-weight: 700; color: #1d4ed8;">{{item.name}}</text>
+              <text style="font-size: 23rpx; font-weight: 800; color: #0f172a;">¥{{item.fee}} / {{item.durationHours}}h</text>
+            </view>
+            <view class="sub-text" style="margin-top: 4rpx;">{{item.tiersText}}</view>
+          </view>
+        </view>
+
+        <view wx:elif="{{!importPreview.isTargetMode && importPreview.entries.length > 0}}">
+          <view style="font-size: 23rpx; font-weight: 700; color: #059669; margin-bottom: 10rpx;">
+            已识别 {{importPreview.entries.length}} 条批量导入记录
+          </view>
+          <view wx:for="{{importPreview.entries}}" wx:key="index" class="import-preview-item">
+            <view class="row-between">
+              <text style="font-size: 23rpx; font-weight: 700; color: #1d4ed8;">{{item.pondName}}</text>
+              <text style="font-size: 23rpx; font-weight: 800; color: #0f172a;">¥{{item.packageData.fee}} / {{item.packageData.durationHours}}h</text>
+            </view>
+            <view class="sub-text" style="margin-top: 4rpx;">{{item.packageData.tiersText}}</view>
+          </view>
+        </view>
+
+        <view wx:else class="import-preview-warn">
+          {{importPreview.isTargetMode ? '暂未识别到有效套餐（需包含价格与时长，如：88元三小时回鱼2元一斤）' : '批量模式需用「|」分隔（如：钓场名 | 5小时 | 钓费150元 | ...）；若导入微信群公告，请先在上方选择目标钓场'}}
+        </view>
+
+        <view wx:if="{{importPreview.isTargetMode && importPreview.noticeText}}" class="rule-switch-row" style="margin-top: 14rpx; margin-bottom: 0;">
+          <view style="flex: 1; min-width: 0;">
+            <view style="font-size: 23rpx; font-weight: 600; color: #0f172a;">同步更新钓场公告</view>
+            <view class="sub-text" style="margin-top: 4rpx; white-space: pre-wrap;">{{importPreview.noticeText}}</view>
+          </view>
+          <switch class="compact-switch" checked="{{importUpdateNotice}}" color="#2563eb" bindchange="onImportUpdateNoticeChange" />
+        </view>
+      </view>
+
+        <view class="btn-success" style="margin-top: 20rpx;" bindtap="runPondImport">
+          {{importTargetIndex < ponds.length ? (importReplacePackages ? '确认覆盖导入到该钓场' : '确认追加导入到该钓场') : '确认批量导入'}}
+        </view>
+      </scroll-view>
     </view>
   </view>
 
   <!-- 弹窗：钓场公告与基础信息详情/编辑 -->
-  <view wx:if="{{showPondNoticeModal}}" class="modal-mask" bindtap="closeModals">
-    <view class="modal-sheet modal-sheet-scroll" catchtap="true">
-      <view class="row-between" style="margin-bottom: 14rpx;">
+  <view wx:if="{{showPondNoticeModal}}" class="modal-mask" catchtouchmove="true" bindtap="closeModals">
+    <view
+      class="modal-sheet"
+      style="{{keyboardHeight > 0 ? 'padding-bottom: ' + (keyboardHeight + 12) + 'px; max-height: 96vh;' : ''}}"
+      catchtap="true"
+    >
+      <view class="row-between" style="margin-bottom: 14rpx; flex-shrink: 0;">
         <view class="section-title">{{editingNotice ? '编辑钓场信息与公告' : (noticePondName + ' · 钓场公告')}}</view>
         <text class="sub-text" bindtap="closeModals">关闭</text>
       </view>
+      <scroll-view scroll-y class="modal-body-scroll">
       <view wx:if="{{!editingNotice}}">
         <view class="sub-text" style="margin-bottom: 12rpx;">
           {{noticeDistrict}} · 营业 {{noticeOpenHours}}{{noticePhone ? (' · 电话 ' + noticePhone) : ''}}
@@ -310,70 +440,78 @@
       </view>
       <view wx:else>
         <view class="sub-text" style="margin-bottom: 6rpx;">钓场名称</view>
-        <input class="m-input" placeholder="如：杭州天天笑垂钓基地" value="{{epName}}" data-key="epName" bindinput="onFieldInput" />
+        <input class="m-input" adjust-position="{{false}}" placeholder="如：杭州天天笑垂钓基地" value="{{epName}}" data-key="epName" bindinput="onFieldInput" bindblur="onInputBlur" />
         <view class="rule-form-grid">
           <view>
             <view class="sub-text" style="margin-bottom: 6rpx;">所在区域</view>
-            <input class="m-input" placeholder="如：西湖区" value="{{epDistrict}}" data-key="epDistrict" bindinput="onFieldInput" />
+            <input class="m-input" adjust-position="{{false}}" placeholder="如：西湖区" value="{{epDistrict}}" data-key="epDistrict" bindinput="onFieldInput" bindblur="onInputBlur" />
           </view>
           <view>
             <view class="sub-text" style="margin-bottom: 6rpx;">营业时间</view>
-            <input class="m-input" placeholder="如：06:00-次日02:00" value="{{epOpenHours}}" data-key="epOpenHours" bindinput="onFieldInput" />
+            <input class="m-input" adjust-position="{{false}}" placeholder="如：06:00-次日02:00" value="{{epOpenHours}}" data-key="epOpenHours" bindinput="onFieldInput" bindblur="onInputBlur" />
           </view>
         </view>
         <view class="sub-text" style="margin-bottom: 6rpx;">联系电话</view>
-        <input class="m-input" type="text" placeholder="如：18867031616" value="{{epPhone}}" data-key="epPhone" bindinput="onFieldInput" />
+        <input class="m-input" type="text" adjust-position="{{false}}" placeholder="如：18867031616" value="{{epPhone}}" data-key="epPhone" bindinput="onFieldInput" bindblur="onInputBlur" />
         <view class="sub-text" style="margin-bottom: 6rpx;">钓场公告</view>
         <textarea
           class="m-textarea"
           style="height: 240rpx;"
           maxlength="2000"
+          fixed="{{true}}"
+          adjust-position="{{false}}"
           placeholder="请输入钓场公告、限竿要求、禁饵规则、换位及放鱼说明..."
           value="{{noticeDraft}}"
           data-key="noticeDraft"
           bindinput="onFieldInput"
+          bindblur="onInputBlur"
         />
         <view class="row-between" style="margin-top: 20rpx; gap: 16rpx;">
           <view class="btn-outline" style="flex: 1; text-align: center;" bindtap="cancelEditPondNotice">取消</view>
           <view class="btn-primary" style="flex: 2; text-align: center;" bindtap="savePondNotice">保存修改</view>
         </view>
       </view>
+      </scroll-view>
     </view>
   </view>
 
   <!-- 弹窗：新增/修改赛制规则（直接挂钩算分引擎） -->
-  <view wx:if="{{showRuleModal}}" class="modal-mask" bindtap="closeModals">
-    <view class="modal-sheet modal-sheet-scroll" catchtap="true">
-      <view class="section-title" style="margin-bottom: 8rpx;">{{editingRuleId ? '修改赛制规则' : '新增赛制规则'}}</view>
+  <view wx:if="{{showRuleModal}}" class="modal-mask" catchtouchmove="true" bindtap="closeModals">
+    <view class="modal-sheet" style="{{keyboardHeight > 0 ? 'padding-bottom: ' + (keyboardHeight + 12) + 'px; max-height: 96vh;' : ''}}" catchtap="true">
+      <view class="row-between" style="margin-bottom: 8rpx; flex-shrink: 0;">
+        <view class="section-title">{{editingRuleId ? '修改赛制规则' : '新增赛制规则'}}</view>
+        <text class="sub-text" bindtap="closeModals">关闭</text>
+      </view>
+      <scroll-view scroll-y class="modal-body-scroll">
       <view class="sub-text" style="margin-bottom: 18rpx;">以下分值参数直接驱动本赛季算分与段位晋级；修改当前生效赛制将自动重算本赛季积分。</view>
 
       <view class="sub-text" style="margin-bottom: 6rpx;">赛制名称</view>
-      <input class="m-input" placeholder="如：云医竞钓大师积分赛（2027修订版）" value="{{rmName}}" data-key="rmName" bindinput="onFieldInput" />
+      <input class="m-input" adjust-position="{{false}}" placeholder="如：云医竞钓大师积分赛（2027修订版）" value="{{rmName}}" data-key="rmName" bindinput="onFieldInput" bindblur="onInputBlur" />
 
       <view class="rule-form-grid">
         <view>
           <view class="sub-text" style="margin-bottom: 6rpx;">单人出勤保底分</view>
-          <input class="m-input" type="digit" placeholder="1" value="{{rmSoloPoints}}" data-key="rmSoloPoints" bindinput="onFieldInput" />
+          <input class="m-input" adjust-position="{{false}}" type="digit" placeholder="1" value="{{rmSoloPoints}}" data-key="rmSoloPoints" bindinput="onFieldInput" bindblur="onInputBlur" />
         </view>
         <view>
           <view class="sub-text" style="margin-bottom: 6rpx;">晋升1级所需积分</view>
-          <input class="m-input" type="number" placeholder="100" value="{{rmPointsPerTier}}" data-key="rmPointsPerTier" bindinput="onFieldInput" />
+          <input class="m-input" adjust-position="{{false}}" type="number" placeholder="100" value="{{rmPointsPerTier}}" data-key="rmPointsPerTier" bindinput="onFieldInput" bindblur="onInputBlur" />
         </view>
         <view>
           <view class="sub-text" style="margin-bottom: 6rpx;">多人赛末位基础分</view>
-          <input class="m-input" type="digit" placeholder="1" value="{{rmRankBasePoints}}" data-key="rmRankBasePoints" bindinput="onFieldInput" />
+          <input class="m-input" adjust-position="{{false}}" type="digit" placeholder="1" value="{{rmRankBasePoints}}" data-key="rmRankBasePoints" bindinput="onFieldInput" bindblur="onInputBlur" />
         </view>
         <view>
           <view class="sub-text" style="margin-bottom: 6rpx;">每升一名递增分</view>
-          <input class="m-input" type="digit" placeholder="1" value="{{rmRankStepPoints}}" data-key="rmRankStepPoints" bindinput="onFieldInput" />
+          <input class="m-input" adjust-position="{{false}}" type="digit" placeholder="1" value="{{rmRankStepPoints}}" data-key="rmRankStepPoints" bindinput="onFieldInput" bindblur="onInputBlur" />
         </view>
         <view>
           <view class="sub-text" style="margin-bottom: 6rpx;">黑坑上岸奖励分</view>
-          <input class="m-input" type="digit" placeholder="2" value="{{rmShangAnBonus}}" data-key="rmShangAnBonus" bindinput="onFieldInput" />
+          <input class="m-input" adjust-position="{{false}}" type="digit" placeholder="2" value="{{rmShangAnBonus}}" data-key="rmShangAnBonus" bindinput="onFieldInput" bindblur="onInputBlur" />
         </view>
         <view>
           <view class="sub-text" style="margin-bottom: 6rpx;">以下克上斩马分</view>
-          <input class="m-input" type="digit" placeholder="2" value="{{rmZhanMaBonus}}" data-key="rmZhanMaBonus" bindinput="onFieldInput" />
+          <input class="m-input" adjust-position="{{false}}" type="digit" placeholder="2" value="{{rmZhanMaBonus}}" data-key="rmZhanMaBonus" bindinput="onFieldInput" bindblur="onInputBlur" />
         </view>
       </view>
 
@@ -382,7 +520,7 @@
           <view style="font-size: 25rpx; font-weight: 600; color: #0f172a;">斩马分同场可叠加</view>
           <view class="sub-text">关闭则单场封顶 1 次；开启则每赢 1 位高段位叠加一次</view>
         </view>
-        <switch checked="{{rmZhanMaStackable}}" color="#2563eb" bindchange="onRuleStackableChange" />
+        <switch class="compact-switch" checked="{{rmZhanMaStackable}}" color="#2563eb" bindchange="onRuleStackableChange" />
       </view>
 
       <view wx:if="{{!editingRuleIsActive}}" class="rule-switch-row">
@@ -390,13 +528,14 @@
           <view style="font-size: 25rpx; font-weight: 600; color: #0f172a;">保存后立即设为生效赛制</view>
           <view class="sub-text">启用后将按此赛制实时重算本赛季全员积分</view>
         </view>
-        <switch checked="{{rmSetActive}}" color="#2563eb" bindchange="onRuleSetActiveChange" />
+        <switch class="compact-switch" checked="{{rmSetActive}}" color="#2563eb" bindchange="onRuleSetActiveChange" />
       </view>
 
       <view class="sub-text" style="margin-bottom: 6rpx;">补充条款说明（可选）</view>
-      <textarea class="m-textarea" style="height: 120rpx;" placeholder="如：标鱼额外奖励或特殊约定说明..." value="{{rmExtraNote}}" data-key="rmExtraNote" bindinput="onFieldInput" />
+      <textarea class="m-textarea" style="height: 120rpx;" fixed="{{true}}" adjust-position="{{false}}" placeholder="如：标鱼额外奖励或特殊约定说明..." value="{{rmExtraNote}}" data-key="rmExtraNote" bindinput="onFieldInput" bindblur="onInputBlur" />
 
       <view class="btn-primary" style="margin-top: 20rpx;" bindtap="saveRule">保存赛制规则</view>
+      </scroll-view>
     </view>
   </view>
 </view>

@@ -1,77 +1,56 @@
-<view class="page-wrap">
-  <!-- AI 识图辅助横幅 -->
-  <view class="ocr-banner">
-    <view class="row-center">
-      <view class="ui-icon i-camera" style="width: 34rpx; height: 34rpx; margin-right: 14rpx;"></view>
-      <view>
-        <view style="font-size: 26rpx; font-weight: 700; color: #1e40af;">称重/回鱼单截图识图</view>
-        <view class="sub-text" style="margin-top: 4rpx;">上传第三方小程序订单或称重截图自动回填</view>
+<view class="page-wrap record-page-wrap">
+  <!-- 顶部极简栏：日期快捷选 + 默认钓场套餐 + 粘贴快录 / 截图识图 -->
+  <view class="card">
+    <view class="card-body" style="padding: 20rpx 24rpx;">
+      <view class="row-between" style="gap: 10rpx;">
+        <view class="row-center" style="gap: 8rpx;">
+          <picker mode="date" value="{{matchDate}}" bindchange="onDateChange">
+            <view class="date-pill row-center">
+              <view class="ui-icon ui-icon-sm i-calendar"></view>
+              <text>{{matchDate}}</text>
+            </view>
+          </picker>
+          <view class="quick-date-pill {{matchDate === todayStr ? 'quick-date-on' : ''}}" data-date="{{todayStr}}" bindtap="pickQuickDate">今天</view>
+          <view class="quick-date-pill {{matchDate === yesterdayStr ? 'quick-date-on' : ''}}" data-date="{{yesterdayStr}}" bindtap="pickQuickDate">昨天</view>
+        </view>
+        <view class="row-center" style="gap: 8rpx; flex-shrink: 0;">
+          <view class="quick-action-btn" bindtap="openQuickPasteModal">粘贴快录</view>
+          <view class="quick-icon-btn" bindtap="handleOCRReceipt">识图</view>
+        </view>
       </view>
+
+      <picker
+        wx:if="{{ponds.length > 0}}"
+        mode="multiSelector"
+        range="{{defaultMultiRange}}"
+        value="{{defaultPickerValue}}"
+        bindcolumnchange="onDefaultPickerColumnChange"
+        bindchange="onDefaultPickerChange"
+      >
+        <view class="default-pond-bar">
+          <view style="flex: 1; min-width: 0;">
+            <view class="default-pond-title ellipsis">
+              默认：{{currentPond ? currentPond.name : ''}} · {{currentPkg ? currentPkg.name : ''}}（¥{{fee}}）
+            </view>
+            <view class="sub-text ellipsis" style="margin-top: 2rpx;">
+              上岸线 {{shangAnLineText}} · {{currentPkg ? currentPkg.tiersText : ''}}
+            </view>
+          </view>
+          <text class="player-pkg-act">切换 ▾</text>
+        </view>
+      </picker>
     </view>
-    <view class="ocr-btn" bindtap="handleOCRReceipt">传图识别</view>
   </view>
 
-  <!-- 钓场、套餐、时长与钓费 -->
+  <!-- 勾选参赛人员 + 录入重量（首屏直达） -->
   <view class="card">
     <view class="card-body">
-      <view class="row-between" style="margin-bottom: 16rpx;">
+      <view class="row-between" style="margin-bottom: 14rpx;">
         <view class="row-center">
-          <view class="ui-icon i-pin"></view>
-          <text class="section-title">选黑坑钓场与套餐</text>
+          <view class="ui-icon i-users"></view>
+          <text class="section-title">参赛人员（已选 {{selectedCount}} 人）</text>
         </view>
-        <picker mode="date" value="{{matchDate}}" bindchange="onDateChange">
-          <view class="date-pill row-center">
-            <view class="ui-icon ui-icon-sm i-calendar"></view>
-            <text>{{matchDate}}</text>
-          </view>
-        </picker>
-      </view>
-
-      <view class="chip-wrap">
-        <view wx:for="{{ponds}}" wx:key="_id"
-          class="chip {{index === selectedPondIndex ? 'chip-active' : ''}}"
-          data-index="{{index}}" bindtap="selectPond">{{item.name}}</view>
-      </view>
-
-      <view wx:if="{{currentPond}}" class="chip-wrap" style="margin-top: 6rpx;">
-        <view wx:for="{{currentPond.packages}}" wx:key="id"
-          class="chip {{index === selectedPkgIndex ? 'chip-active' : ''}}"
-          data-index="{{index}}" bindtap="selectPkg">{{item.name}}</view>
-      </view>
-
-      <view class="rule-panel">
-        <view class="fee-grid">
-          <view class="fee-box">
-            <text class="sub-text">垂钓时长</text>
-            <view class="row-center">
-              <input class="num-input" type="digit" value="{{durationHours}}" bindinput="onDurationInput" />
-              <text class="sub-text">小时</text>
-            </view>
-          </view>
-          <view class="fee-box">
-            <text class="sub-text">实付钓费</text>
-            <view class="row-center">
-              <input class="num-input" type="digit" value="{{fee}}" bindinput="onFeeInput" />
-              <text class="sub-text">元</text>
-            </view>
-          </view>
-        </view>
-        <view wx:if="{{currentPkg}}" class="sub-text" style="color: #1e40af; margin-top: 12rpx;">
-          回鱼标准：{{currentPkg.tiersText}}
-        </view>
-        <view style="font-size: 24rpx; color: #047857; font-weight: 700; margin-top: 6rpx;">
-          自动上岸线：{{shangAnLineText}}
-        </view>
-      </view>
-    </view>
-  </view>
-
-  <!-- 勾选参赛人员 + 录入重量 -->
-  <view class="card">
-    <view class="card-body">
-      <view class="row-center" style="margin-bottom: 14rpx;">
-        <view class="ui-icon i-users"></view>
-        <text class="section-title">参赛人员与渔获重量</text>
+        <text wx:if="{{selectedCount > 0}}" class="sub-text" style="color: #2563eb; font-weight: 600;" bindtap="clearSelectedPlayers">清空重选</text>
       </view>
       <view class="chip-wrap">
         <view wx:for="{{entryRows}}" wx:key="playerId"
@@ -95,6 +74,22 @@
           </view>
         </view>
 
+        <!-- 个人钓场 + 套餐二级联动切换（支持同日跨坑 & 不同时长一次录完） -->
+        <picker
+          wx:if="{{ponds.length > 0}}"
+          mode="multiSelector"
+          range="{{item.multiRange}}"
+          value="{{item.pickerValue}}"
+          data-id="{{item.playerId}}"
+          bindcolumnchange="onPlayerPickerColumnChange"
+          bindchange="onPlayerPickerChange"
+        >
+          <view class="player-pkg-bar {{item.isCustomized ? 'player-pkg-custom' : ''}}">
+            <text class="player-pkg-text">{{item.effectivePondName}} · {{item.effectivePkgName}}（¥{{item.effectiveFee}}）</text>
+            <text class="player-pkg-act">{{item.isCustomized ? '已单独设 ▾' : '切换 ▾'}}</text>
+          </view>
+        </picker>
+
         <!-- 第二行：左右等宽重量与尾数输入框 -->
         <view class="input-grid">
           <view class="metric-input-box">
@@ -114,26 +109,24 @@
         </view>
 
         <!-- 第三行：回鱼与盈亏预览 -->
-        <view class="row-between sub-text" style="margin-top: 12rpx;">
+        <view class="row-between sub-text" style="margin-top: 10rpx;">
           <text>命中 {{item.appliedRate}}元/斤 ➔ 回鱼 ¥{{item.returnAmount}}</text>
           <text style="color: {{item.profit >= 0 ? '#059669' : '#e11d48'}}; font-weight: 600;">
             {{item.profit >= 0 ? ('盈 +¥' + item.profit) : ('亏 -¥' + item.profitAbs)}}
           </text>
         </view>
       </view>
-
-      <input class="remark-input" value="{{remark}}" placeholder="可选备注：如放鱼2000斤、爆护夜钓..." bindinput="onRemarkInput" />
     </view>
   </view>
 
-  <!-- 实时得分预览（清爽蓝白风） -->
-  <view class="card card-blue">
+  <!-- 实时得分详细汇总 -->
+  <view wx:if="{{previewScored.length > 0}}" class="card card-blue">
     <view class="card-header">
       <view class="row-center">
         <view class="ui-icon i-bolt"></view>
         <text class="section-title" style="color: #1d4ed8;">本场得分实时汇总</text>
       </view>
-      <text class="sub-text">{{previewScored.length === 1 ? ('单人出勤保底' + activeRule.soloPoints + '分') : (previewScored.length + '人黑坑掐鱼')}}</text>
+      <text class="sub-text">{{previewScored.length === 1 ? ('单人出勤保底' + activeRule.soloPoints + '分') : (isCrossPondPreview ? (previewScored.length + '人跨坑赛') : (isMixedDurationPreview ? (previewScored.length + '人混时长') : (previewScored.length + '人黑坑掐鱼')))}}</text>
     </view>
     <view class="card-body">
       <view class="sub-text" style="margin-bottom: 12rpx; color: #2563eb;">当前赛制：{{activeRule.name}}</view>
@@ -141,7 +134,7 @@
         <view class="row-center" style="gap: 10rpx; flex-wrap: wrap;">
           <text style="font-weight: 800; color: #2563eb;">#{{item.rank}}</text>
           <text style="font-weight: 700;">{{item.name}}</text>
-          <text class="sub-text">{{item.weight}}斤{{item.fishCount ? ('/' + item.fishCount + '尾') : ''}}</text>
+          <text class="sub-text">{{item.weight}}斤{{item.rankedByHourly ? (' · ' + item.weightPerHour + '斤/时') : ''}}{{item.fishCount ? ('/' + item.fishCount + '尾') : ''}}</text>
           <text wx:if="{{item.shangAnPoints > 0}}" class="badge-green">上岸+{{item.shangAnPoints}}</text>
           <text wx:if="{{item.zhanMaPoints > 0}}" class="badge-rose">斩马({{item.zhanMaTargetText}})+{{item.zhanMaPoints}}</text>
         </view>
@@ -150,5 +143,37 @@
     </view>
   </view>
 
-  <view class="btn-primary" bindtap="submitMatch">确认结算并更新积分榜</view>
+  <!-- 底部悬浮常驻结算栏 -->
+  <view class="sticky-submit-bar">
+    <view style="flex: 1; min-width: 0; padding-right: 16rpx;">
+      <view style="font-size: 21rpx; color: #64748b;">{{matchDate}} · 已选 {{selectedCount}} 人</view>
+      <view class="ellipsis" style="font-size: 23rpx; font-weight: 700; color: #1d4ed8; margin-top: 2rpx;">{{stickySummaryText}}</view>
+    </view>
+    <view class="sticky-submit-btn" bindtap="submitMatch">确认结算</view>
+  </view>
+
+  <!-- 弹窗：粘贴文本快录成绩 -->
+  <view wx:if="{{showQuickPasteModal}}" class="modal-mask" catchtouchmove="true" bindtap="closeQuickPasteModal">
+    <view class="modal-sheet" style="{{keyboardHeight > 0 ? 'padding-bottom: ' + (keyboardHeight + 12) + 'px; max-height: 96vh;' : ''}}" catchtap="true">
+      <view class="row-between" style="margin-bottom: 12rpx; flex-shrink: 0;">
+        <view class="section-title">粘贴文本快录成绩</view>
+        <text class="sub-text" bindtap="closeQuickPasteModal">关闭</text>
+      </view>
+      <scroll-view scroll-y class="modal-body-scroll">
+        <view class="sub-text" style="margin-bottom: 12rpx;">支持换行或同行空格连续粘贴，自动识别姓名、钓场、小时数、重量与尾数：</view>
+        <textarea
+          class="m-textarea"
+          style="height: 220rpx;"
+          maxlength="1000"
+          fixed="{{true}}"
+          adjust-position="{{false}}"
+          placeholder="例如：\n红龙水 111.08斤 63尾\n速斗万 88.77斤 52尾\n五福虎 3小时 29.11斤 17尾"
+          value="{{quickPasteText}}"
+          bindinput="onQuickPasteInput"
+          bindblur="onInputBlur"
+        />
+        <view class="btn-primary" style="margin-top: 18rpx;" bindtap="applyQuickPaste">一键识别并填入</view>
+      </scroll-view>
+    </view>
+  </view>
 </view>

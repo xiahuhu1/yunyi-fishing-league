@@ -1,7 +1,7 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
-const { parseTiersText, inferTierCalcMode, parsePondImportLine } = require('./scoringEngine');
+const { parseTiersText, inferTierCalcMode, parsePondImportText } = require('./scoringEngine');
 const { INITIAL_PONDS } = require('./defaults');
 
 /**
@@ -44,9 +44,12 @@ exports.main = async (event) => {
   }
 
   function normalizePackage(pkg) {
+    const fee = Number(pkg.fee) || 0;
     const tiersText = String(pkg.tiersText || '').trim();
-    const parsedTiers = parseTiersText(tiersText);
-    const isTiered = pkg.returnMode === 'tiered' || parsedTiers.length > 0;
+    const existingTiers = Array.isArray(pkg.tiers) && pkg.tiers.length > 0 ? pkg.tiers : [];
+    const parsedFromText = parseTiersText(tiersText, fee);
+    const effectiveTiers = parsedFromText.length > 0 ? parsedFromText : existingTiers;
+    const isTiered = pkg.returnMode === 'tiered' || effectiveTiers.length > 0;
     const rawRate = pkg.fixedRate !== undefined && pkg.fixedRate !== '' ? Number(pkg.fixedRate) : 5;
     const safeFixedRate = Number.isFinite(rawRate) && rawRate >= 0 ? rawRate : 5;
     const minGuaranteeWeight = Math.max(0, Number(pkg.minGuaranteeWeight) || 0);
@@ -54,13 +57,13 @@ exports.main = async (event) => {
       id: pkg.id || 'pkg_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
       name: String(pkg.name || '标准套餐').trim(),
       durationHours: Number(pkg.durationHours) || 4,
-      fee: Number(pkg.fee) || 0,
+      fee,
       returnMode: isTiered ? 'tiered' : 'fixed',
-      tierCalcMode: pkg.tierCalcMode || inferTierCalcMode(parsedTiers),
+      tierCalcMode: pkg.tierCalcMode || inferTierCalcMode(effectiveTiers),
       minGuaranteeWeight,
       fixedRate: isTiered ? 0 : safeFixedRate,
       tiersText: isTiered ? tiersText : (tiersText || `固定回鱼 ${safeFixedRate}元/斤`),
-      tiers: isTiered ? parsedTiers : []
+      tiers: isTiered ? effectiveTiers : []
     };
   }
 
@@ -171,27 +174,90 @@ exports.main = async (event) => {
     return { ok: true, packages };
   }
 
+  if (action === 'delete') {
+    if (!pondId) return { ok: false, message: '缺少钓场 ID' };
+    await col.doc(pondId).update({ data: { isActive: false, updatedAt: Date.now() } });
+    return { ok: true };
+  }
+
   if (action === 'importText') {
-    const lines = String(importText || '').split('\n').map(s => s.trim()).filter(Boolean);
+    const targetPondId = String(event.targetPondId || '').trim();
+    const replacePackages = Boolean(event.replacePackages);
+    const updateNotice = Boolean(event.updateNotice);
+
+    if (targetPondId) {
+      let pondDoc = null;
+      try {
+        const pondRes = await col.doc(targetPondId).get();
+        pondDoc = pondRes && pondRes.data ? pondRes.data : null;
+      } catch (_) {
+        pondDoc = null;
+      }
+      if (!pondDoc) {
+        return { ok: false, message: '目标钓场不存在，请刷新后重试' };
+      }
+
+      const parsed = parsePondImportText(importText, { targetPondName: pondDoc.name });
+      if (!parsed.packages || parsed.packages.length === 0) {
+        return {
+          ok: false,
+          message: '未识别到有效套餐，请检查文本是否包含价格与时长（如：88元三小时回鱼2元一斤）'
+        };
+      }
+
+      const normalizedPkgs = parsed.packages.map(normalizePackage);
+      const nextPackages = replacePackages
+        ? normalizedPkgs
+        : [...(pondDoc.packages || []), ...normalizedPkgs];
+
+      const patch = {
+        packages: nextPackages,
+        updatedAt: Date.now()
+      };
+      if (updateNotice && parsed.noticeText) {
+        patch.pondRules = parsed.noticeText;
+      }
+
+      await col.doc(targetPondId).update({ data: patch });
+      return {
+        ok: true,
+        mode: 'target',
+        pondName: pondDoc.name,
+        packageCount: normalizedPkgs.length,
+        replaced: replacePackages,
+        updatedNotice: Boolean(updateNotice && parsed.noticeText),
+        added: 0,
+        updated: 1
+      };
+    }
+
+    // 批量新建/更新模式：仅接受带 "|" 分隔的规范行，防止群公告每行被误建为新钓场
+    const parsed = parsePondImportText(importText);
+    if (!parsed.entries || parsed.entries.length === 0) {
+      return {
+        ok: false,
+        message: '未识别到带「|」分隔的批量格式；导入微信群公告请先在上方选择目标钓场'
+      };
+    }
+
     let added = 0;
     let updated = 0;
-    for (const line of lines) {
-      const parsed = parsePondImportLine(line);
-      if (!parsed) continue;
-      const existing = await col.where({ name: parsed.pondName }).get();
+    for (const entry of parsed.entries) {
+      const normalizedPkg = normalizePackage(entry.packageData);
+      const existing = await col.where({ name: entry.pondName, isActive: true }).get();
       if (existing.data.length > 0) {
         const pond = existing.data[0];
-        const packages = [...(pond.packages || []), parsed.packageData];
+        const packages = [...(pond.packages || []), normalizedPkg];
         await col.doc(pond._id).update({ data: { packages, updatedAt: Date.now() } });
         updated++;
       } else {
         await col.add({
           data: {
-            name: parsed.pondName,
+            name: entry.pondName,
             district: '杭州市',
             openHours: '06:00-22:00',
             fishTypes: ['鲤鱼'],
-            packages: [parsed.packageData],
+            packages: [normalizedPkg],
             isActive: true,
             createdAt: Date.now(),
             updatedAt: Date.now()
@@ -200,7 +266,7 @@ exports.main = async (event) => {
         added++;
       }
     }
-    return { ok: true, added, updated };
+    return { ok: true, mode: 'batch', added, updated };
   }
 
   return { ok: false, message: `未知操作: ${action}` };

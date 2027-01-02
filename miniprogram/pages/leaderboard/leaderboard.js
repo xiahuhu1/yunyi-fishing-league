@@ -117,7 +117,31 @@ Page({
       };
     });
 
-    const { awards, playerBadges } = computeFunBadges(rawStandings);
+    const AWARD_META = {
+      zhanma: { icon: '⚔️', theme: 'award-rose' },
+      shangan: { icon: '👑', theme: 'award-gold' },
+      maxw: { icon: '🐟', theme: 'award-blue' },
+      atm: { icon: '💰', theme: 'award-green' },
+      labor: { icon: '🔥', theme: 'award-indigo' },
+      skunk: { icon: '🪂', theme: 'award-slate' }
+    };
+    const { awards: rawAwards, playerBadges } = computeFunBadges(rawStandings);
+    const standingById = {};
+    rawStandings.forEach(s => {
+      standingById[s.playerId] = s;
+    });
+    const awards = rawAwards.map(a => {
+      const meta = AWARD_META[a.key] || { icon: '🏅', theme: 'award-blue' };
+      const st = standingById[a.playerId] || {};
+      return {
+        ...a,
+        icon: meta.icon,
+        theme: meta.theme,
+        avatarUrl: st.avatarUrl || '',
+        avatarText: st.avatarText || String(a.playerName || '').slice(-1),
+        avatarColor: st.avatarColor || '#2563eb'
+      };
+    });
     const standings = rawStandings.map(s => ({
       ...s,
       funBadges: (playerBadges[s.playerId] || []).slice(0, 2)

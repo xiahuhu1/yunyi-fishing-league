@@ -18,6 +18,7 @@ Page({
     recentMatches: [],
     // 微信头像与个人资料编辑弹窗
     showEditModal: false,
+    keyboardHeight: 0,
     editAvatarPreview: '',
     tempAvatarPath: '',
     editName: '',
@@ -40,7 +41,45 @@ Page({
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 4, hidden: Boolean(this.data.showEditModal) });
     }
+    this.bindKeyboardListener();
     this.loadData(false);
+  },
+
+  onHide() {
+    this.unbindKeyboardListener();
+  },
+
+  onUnload() {
+    this.unbindKeyboardListener();
+  },
+
+  bindKeyboardListener() {
+    this.unbindKeyboardListener();
+    if (typeof wx.onKeyboardHeightChange === 'function') {
+      this._kbHandler = res => {
+        const h = Number(res && res.height) || 0;
+        if (h !== this.data.keyboardHeight) {
+          this.setData({ keyboardHeight: h });
+        }
+      };
+      wx.onKeyboardHeightChange(this._kbHandler);
+    }
+  },
+
+  unbindKeyboardListener() {
+    if (this._kbHandler && typeof wx.offKeyboardHeightChange === 'function') {
+      wx.offKeyboardHeightChange(this._kbHandler);
+    }
+    this._kbHandler = null;
+    if (this.data.keyboardHeight !== 0) {
+      this.setData({ keyboardHeight: 0 });
+    }
+  },
+
+  onInputBlur() {
+    if (this.data.keyboardHeight !== 0) {
+      this.setData({ keyboardHeight: 0 });
+    }
   },
 
   onPullDownRefresh() {
@@ -284,7 +323,7 @@ Page({
   },
 
   closeEditModal() {
-    this.setData({ showEditModal: false, tempAvatarPath: '' });
+    this.setData({ showEditModal: false, tempAvatarPath: '', keyboardHeight: 0 });
     this.setTabBarHidden(false);
   },
 
@@ -300,6 +339,10 @@ Page({
 
   onEditNameInput(e) {
     this.setData({ editName: e.detail.value });
+  },
+
+  onEditNameBlur(e) {
+    this.setData({ editName: e.detail.value, keyboardHeight: 0 });
   },
 
   onEditFieldInput(e) {

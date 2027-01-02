@@ -4,35 +4,99 @@ const {
   getTierInfo,
   DEFAULT_SCORING_RULE,
   normalizeRule,
+  parseChineseNumber,
   calculateShangAnLine,
   evaluateShangAn,
   scoreMatch,
   buildMatchReport
 } = require('../../utils/scoringEngine');
 
+function formatOffsetDate(offsetDays = 0) {
+  const d = new Date(Date.now() + offsetDays * 86400 * 1000);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 Page({
   data: {
     matchDate: '',
+    todayStr: '',
+    yesterdayStr: '',
     activeRule: DEFAULT_SCORING_RULE,
     ponds: [],
     selectedPondIndex: 0,
     selectedPkgIndex: 0,
+    defaultMultiRange: [[], []],
+    defaultPickerValue: [0, 0],
     currentPond: null,
     currentPkg: null,
-    durationHours: '5',
-    fee: '120',
+    pondNames: [],
+    durationHours: '4',
+    fee: '118',
     shangAnLineText: '--',
+    isCrossPondPreview: false,
+    isMixedDurationPreview: false,
+    selectedCount: 0,
+    stickySummaryText: '',
     remark: '',
     players: [],
     selectedPlayerIds: [],
     entryRows: [],
     previewScored: [],
-    receiptFileIds: []
+    receiptFileIds: [],
+    showQuickPasteModal: false,
+    quickPasteText: '',
+    keyboardHeight: 0
   },
 
   onLoad() {
-    this.setData({ matchDate: getTodayStr() });
+    const todayStr = getTodayStr();
+    const yesterdayStr = formatOffsetDate(-1);
+    this.setData({ matchDate: todayStr, todayStr, yesterdayStr });
     this.initForm();
+  },
+
+  onShow() {
+    this.bindKeyboardListener();
+  },
+
+  onHide() {
+    this.unbindKeyboardListener();
+  },
+
+  onUnload() {
+    this.unbindKeyboardListener();
+  },
+
+  bindKeyboardListener() {
+    this.unbindKeyboardListener();
+    if (typeof wx.onKeyboardHeightChange === 'function') {
+      this._kbHandler = res => {
+        const h = Number(res && res.height) || 0;
+        if (h !== this.data.keyboardHeight) {
+          this.setData({ keyboardHeight: h });
+        }
+      };
+      wx.onKeyboardHeightChange(this._kbHandler);
+    }
+  },
+
+  unbindKeyboardListener() {
+    if (this._kbHandler && typeof wx.offKeyboardHeightChange === 'function') {
+      wx.offKeyboardHeightChange(this._kbHandler);
+    }
+    this._kbHandler = null;
+    if (this.data.keyboardHeight !== 0) {
+      this.setData({ keyboardHeight: 0 });
+    }
+  },
+
+  onInputBlur() {
+    if (this.data.keyboardHeight !== 0) {
+      this.setData({ keyboardHeight: 0 });
+    }
   },
 
   async initForm() {
@@ -87,9 +151,15 @@ Page({
     }
 
     const currentPond = ponds[pondIdx] || null;
-    const currentPkg = currentPond && (currentPond.packages || [])[pkgIdx] ? currentPond.packages[pkgIdx] : null;
+    const pkgs = (currentPond && currentPond.packages) || [];
+    if (!pending && currentPond && String(currentPond.name || '').includes('天天笑')) {
+      const fourH = pkgs.findIndex(k => Number(k.durationHours) === 4 || String(k.name || '').includes('4小时'));
+      if (fourH >= 0) pkgIdx = fourH;
+    }
+    const currentPkg = pkgs[pkgIdx] || null;
+    const pondNames = ponds.map(p => p.name);
     const fee = currentPkg ? String(currentPkg.fee) : '120';
-    const durationHours = currentPkg ? String(currentPkg.durationHours) : '5';
+    const durationHours = currentPkg ? String(currentPkg.durationHours) : '4';
 
     const entryRows = players.map(p => ({
       playerId: p._id,
@@ -100,6 +170,8 @@ Page({
       currentTier: p.currentTier || 0,
       tierShort: getTierInfo(p.currentTier || 0).shortName,
       selected: selectedIds.includes(p._id),
+      customPondIdx: null,
+      customPkgIdx: null,
       weight: weightMap[p._id] || '',
       fishCount: fishCountMap[p._id] || '',
       manualShangAn: null
@@ -108,9 +180,12 @@ Page({
     this.setData({
       activeRule,
       ponds,
+      pondNames,
       players,
       selectedPondIndex: pondIdx,
       selectedPkgIndex: pkgIdx,
+      defaultMultiRange: [pondNames, this.buildPkgLabels(currentPond)],
+      defaultPickerValue: [pondIdx, pkgIdx],
       currentPond,
       currentPkg,
       fee,
@@ -120,6 +195,172 @@ Page({
     this.recalcPreview();
   },
 
+  pickQuickDate(e) {
+    const date = e.currentTarget.dataset.date;
+    if (date) this.setData({ matchDate: date });
+  },
+
+  onDefaultPickerColumnChange(e) {
+    const { column, value } = e.detail;
+    if (column !== 0) return;
+    const targetPond = (this.data.ponds || [])[value] || null;
+    this.setData({
+      defaultMultiRange: [this.data.pondNames, this.buildPkgLabels(targetPond)],
+      defaultPickerValue: [value, 0]
+    });
+  },
+
+  onDefaultPickerChange(e) {
+    const val = Array.isArray(e.detail.value) ? e.detail.value : [0, 0];
+    const pIdx = Number(val[0]) || 0;
+    const kIdx = Number(val[1]) || 0;
+    const pond = (this.data.ponds || [])[pIdx] || null;
+    const pkgs = (pond && pond.packages) || [];
+    const pkg = pkgs[kIdx] || pkgs[0] || null;
+    this.setData({
+      selectedPondIndex: pIdx,
+      selectedPkgIndex: kIdx,
+      defaultMultiRange: [this.data.pondNames, this.buildPkgLabels(pond)],
+      defaultPickerValue: [pIdx, kIdx],
+      currentPond: pond,
+      currentPkg: pkg,
+      fee: pkg ? String(pkg.fee) : this.data.fee,
+      durationHours: pkg ? String(pkg.durationHours) : this.data.durationHours
+    });
+    this.recalcPreview();
+  },
+
+  clearSelectedPlayers() {
+    const rows = this.data.entryRows.map(r => ({ ...r, selected: false }));
+    this.setData({ entryRows: rows });
+    this.recalcPreview();
+  },
+
+  openQuickPasteModal() {
+    this.setData({ showQuickPasteModal: true, quickPasteText: '' });
+  },
+
+  closeQuickPasteModal() {
+    this.setData({ showQuickPasteModal: false, keyboardHeight: 0 });
+  },
+
+  onQuickPasteInput(e) {
+    this.setData({ quickPasteText: e.detail.value });
+  },
+
+  applyQuickPaste() {
+    const raw = String(this.data.quickPasteText || '').replace(/[\u2005\u00a0\u3000]+/g, ' ').trim();
+    if (!raw) {
+      wx.showToast({ title: '请先粘贴或输入成绩文本', icon: 'none' });
+      return;
+    }
+    const { entryRows, ponds, selectedPondIndex, selectedPkgIndex } = this.data;
+
+    // 按选手姓名出现的位置自动分段（同时支持多行粘贴 & 同行空格/逗号连续粘贴）
+    const sortedPlayers = [...entryRows].sort((a, b) => b.name.length - a.name.length);
+    const hits = [];
+    for (const p of sortedPlayers) {
+      if (!p.name) continue;
+      let pos = raw.indexOf(p.name);
+      while (pos !== -1) {
+        const overlaps = hits.some(h => pos >= h.index && pos < h.index + h.player.name.length);
+        if (!overlaps) {
+          hits.push({ index: pos, player: p });
+        }
+        pos = raw.indexOf(p.name, pos + p.name.length);
+      }
+    }
+    hits.sort((a, b) => a.index - b.index);
+
+    if (hits.length === 0) {
+      wx.showToast({ title: '未匹配到选手姓名，请检查格式', icon: 'none' });
+      return;
+    }
+
+    const matchedMap = {};
+    for (let i = 0; i < hits.length; i++) {
+      const { index, player } = hits[i];
+      const end = i + 1 < hits.length ? hits[i + 1].index : raw.length;
+      const segment = raw.slice(index, end).trim();
+
+      // 尝试匹配该段是否指定了不同钓场
+      let customPondIdx = null;
+      let customPkgIdx = null;
+      const foundPondIdx = ponds.findIndex(p => {
+        const shortName = String(p.name || '').replace(/^杭州/, '').replace(/(垂钓基地|垂钓园|钓场|欢乐塘)$/, '');
+        return segment.includes(p.name) || (shortName.length >= 2 && segment.includes(shortName));
+      });
+      const targetPondIdx = foundPondIdx >= 0 ? foundPondIdx : selectedPondIndex;
+      const targetPond = ponds[targetPondIdx];
+
+      // 尝试匹配该段是否指定了不同时长（如 3小时 / 三小时 / 4h）
+      const durMatch = segment.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十]+)\s*(?:个?小时|h|H)/);
+      const parsedDur = durMatch ? parseChineseNumber(durMatch[1]) : NaN;
+      if (targetPond && (foundPondIdx >= 0 || Number.isFinite(parsedDur))) {
+        const pkgs = targetPond.packages || [];
+        let kIdx = targetPondIdx === selectedPondIndex ? selectedPkgIndex : 0;
+        if (Number.isFinite(parsedDur)) {
+          const matchedPkgIdx = pkgs.findIndex(
+            k => Number(k.durationHours) === parsedDur && !/不回鱼|掐鱼|开机/.test(String(k.name || ''))
+          );
+          if (matchedPkgIdx >= 0) kIdx = matchedPkgIdx;
+          else {
+            const anyDurIdx = pkgs.findIndex(k => Number(k.durationHours) === parsedDur);
+            if (anyDurIdx >= 0) kIdx = anyDurIdx;
+          }
+        }
+        if (targetPondIdx !== selectedPondIndex || kIdx !== selectedPkgIndex) {
+          customPondIdx = targetPondIdx;
+          customPkgIdx = kIdx;
+        }
+      }
+
+      // 去除选手名与时长片段后再提取重量与尾数，避免把“3小时”里的3当成重量
+      const cleaned = segment
+        .slice(player.name.length)
+        .replace(/(\d+(?:\.\d+)?|[一二两三四五六七八九十]+)\s*(?:个?小时|h|H)/g, ' ');
+      const fishMatch = cleaned.match(/(\d+)\s*(?:尾|条|个)/);
+      const withoutFish = cleaned.replace(/(\d+)\s*(?:尾|条|个)/g, ' ');
+      const weightMatch = withoutFish.match(/(\d+(?:\.\d+)?)\s*斤/) || withoutFish.match(/(\d+(?:\.\d+)?)/);
+
+      matchedMap[player.playerId] = {
+        weight: weightMatch ? weightMatch[1] : '',
+        fishCount: fishMatch ? fishMatch[1] : '',
+        customPondIdx,
+        customPkgIdx
+      };
+    }
+
+    const matchedIds = Object.keys(matchedMap);
+    const nextRows = entryRows.map(r => {
+      const m = matchedMap[r.playerId];
+      if (!m) return { ...r, selected: false };
+      return {
+        ...r,
+        selected: true,
+        weight: m.weight,
+        fishCount: m.fishCount,
+        customPondIdx: m.customPondIdx,
+        customPkgIdx: m.customPkgIdx,
+        manualShangAn: null
+      };
+    });
+
+    this.setData({
+      entryRows: nextRows,
+      showQuickPasteModal: false,
+      keyboardHeight: 0
+    });
+    this.recalcPreview();
+    wx.showToast({ title: `已填入 ${matchedIds.length} 人`, icon: 'success' });
+  },
+
+  buildPkgLabels(pond) {
+    const pkgs = (pond && pond.packages) || [];
+    if (pkgs.length === 0) return ['暂无套餐'];
+    return pkgs.map(k => `${k.name}（${k.durationHours}h·¥${k.fee}）`);
+  },
+
   onDateChange(e) {
     this.setData({ matchDate: e.detail.value });
   },
@@ -127,10 +368,16 @@ Page({
   selectPond(e) {
     const idx = Number(e.currentTarget.dataset.index);
     const pond = this.data.ponds[idx];
-    const pkg = (pond.packages || [])[0] || null;
+    const pkgs = (pond && pond.packages) || [];
+    let defaultPkgIdx = 0;
+    if (pond && String(pond.name || '').includes('天天笑')) {
+      const fourH = pkgs.findIndex(k => Number(k.durationHours) === 4 || String(k.name || '').includes('4小时'));
+      if (fourH >= 0) defaultPkgIdx = fourH;
+    }
+    const pkg = pkgs[defaultPkgIdx] || null;
     this.setData({
       selectedPondIndex: idx,
-      selectedPkgIndex: 0,
+      selectedPkgIndex: defaultPkgIdx,
       currentPond: pond,
       currentPkg: pkg,
       fee: pkg ? String(pkg.fee) : this.data.fee,
@@ -151,8 +398,47 @@ Page({
     this.recalcPreview();
   },
 
+  onPlayerPickerColumnChange(e) {
+    const id = e.currentTarget.dataset.id;
+    const { column, value } = e.detail;
+    if (column !== 0) return;
+    const ponds = this.data.ponds || [];
+    const targetPond = ponds[value] || null;
+    const newPkgLabels = this.buildPkgLabels(targetPond);
+    const rows = this.data.entryRows.map(r => {
+      if (r.playerId !== id) return r;
+      return {
+        ...r,
+        multiRange: [this.data.pondNames, newPkgLabels],
+        pickerValue: [value, 0]
+      };
+    });
+    this.setData({ entryRows: rows });
+  },
+
+  onPlayerPickerChange(e) {
+    const id = e.currentTarget.dataset.id;
+    const val = Array.isArray(e.detail.value) ? e.detail.value : [0, 0];
+    const pIdx = Number(val[0]) || 0;
+    const kIdx = Number(val[1]) || 0;
+    const isSameAsDefault = pIdx === this.data.selectedPondIndex && kIdx === this.data.selectedPkgIndex;
+    const rows = this.data.entryRows.map(r =>
+      r.playerId === id
+        ? {
+            ...r,
+            customPondIdx: isSameAsDefault ? null : pIdx,
+            customPkgIdx: isSameAsDefault ? null : kIdx,
+            manualShangAn: null
+          }
+        : r
+    );
+    this.setData({ entryRows: rows });
+    this.recalcPreview();
+  },
+
   onDurationInput(e) {
     this.setData({ durationHours: e.detail.value });
+    this.recalcPreview();
   },
 
   onFeeInput(e) {
@@ -167,10 +453,6 @@ Page({
   togglePlayer(e) {
     const id = e.currentTarget.dataset.id;
     const rows = this.data.entryRows.map(r => (r.playerId === id ? { ...r, selected: !r.selected } : r));
-    if (!rows.some(r => r.selected)) {
-      wx.showToast({ title: '至少保留 1 位参赛选手', icon: 'none' });
-      return;
-    }
     this.setData({ entryRows: rows });
     this.recalcPreview();
   },
@@ -204,22 +486,44 @@ Page({
   },
 
   recalcPreview() {
-    const { currentPkg, fee, entryRows, activeRule } = this.data;
-    const numFee = parseFloat(fee) || 0;
-    const line = calculateShangAnLine(numFee, currentPkg);
+    const { ponds, pondNames, currentPond, currentPkg, selectedPondIndex, selectedPkgIndex, fee, durationHours, entryRows, activeRule } = this.data;
+    const defaultFee = parseFloat(fee) || 0;
+    const defaultDuration = parseFloat(durationHours) || 4;
+    const line = calculateShangAnLine(defaultFee, currentPkg);
     const shangAnLineText = line === null ? '无法仅靠回鱼回本' : `≥ ${line} 斤`;
 
     const stateMap = {};
     const enrichedRows = entryRows.map(r => {
       stateMap[r.playerId] = { name: r.name, currentTier: r.currentTier };
+      const hasCustom = r.customPondIdx !== null && r.customPondIdx !== undefined && ponds[r.customPondIdx];
+      const rowPondIdx = hasCustom ? r.customPondIdx : selectedPondIndex;
+      const rowPond = ponds[rowPondIdx] || currentPond;
+      const rowPkgs = (rowPond && rowPond.packages) || [];
+      const rowPkgIdx = hasCustom
+        ? Math.min(Number(r.customPkgIdx) || 0, Math.max(0, rowPkgs.length - 1))
+        : selectedPkgIndex;
+      const rowPkg = rowPkgs[rowPkgIdx] || currentPkg;
+      const rowFee = hasCustom ? (Number(rowPkg && rowPkg.fee) || 0) : defaultFee;
+      const rowDuration = hasCustom ? (Number(rowPkg && rowPkg.durationHours) || 4) : defaultDuration;
+
       const evalRes = evaluateShangAn({
         weight: parseFloat(r.weight) || 0,
-        fee: numFee,
-        pkg: currentPkg,
+        fee: rowFee,
+        pkg: rowPkg,
         manualShangAn: r.manualShangAn
       });
       return {
         ...r,
+        isCustomized: Boolean(hasCustom),
+        multiRange: [pondNames, this.buildPkgLabels(rowPond)],
+        pickerValue: [rowPondIdx, rowPkgIdx],
+        effectivePondId: rowPond ? rowPond._id : '',
+        effectivePondName: rowPond ? rowPond.name : '黑坑钓场',
+        effectivePkgId: rowPkg ? rowPkg.id : '',
+        effectivePkgName: rowPkg ? rowPkg.name : '',
+        effectiveTiersText: rowPkg ? (rowPkg.tiersText || '') : '',
+        effectiveDuration: rowDuration,
+        effectiveFee: rowFee,
         returnAmount: evalRes.returnAmount,
         appliedRate: evalRes.appliedRate,
         profit: evalRes.profit,
@@ -228,27 +532,41 @@ Page({
       };
     });
 
-    const numDuration = parseFloat(this.data.durationHours) || 4;
     const activeEntries = enrichedRows
       .filter(r => r.selected)
       .map(r => ({
         playerId: r.playerId,
-        durationHours: numDuration,
+        pondId: r.effectivePondId,
+        pondName: r.effectivePondName,
+        packageId: r.effectivePkgId,
+        packageName: r.effectivePkgName,
+        tiersText: r.effectiveTiersText,
+        durationHours: r.effectiveDuration,
         weight: parseFloat(r.weight) || 0,
         fishCount: parseInt(r.fishCount, 10) || 0,
-        fee: numFee,
+        fee: r.effectiveFee,
         returnAmount: r.returnAmount,
         profit: r.profit,
         isShangAn: r.computedShangAn
       }));
 
-    const previewScored = scoreMatch(activeEntries, stateMap, activeRule, { defaultDurationHours: numDuration }).map(item => ({
+    const uniquePonds = new Set(activeEntries.map(e => e.pondName).filter(Boolean));
+    const uniqueDurs = new Set(activeEntries.map(e => e.durationHours));
+    const previewScored = scoreMatch(activeEntries, stateMap, activeRule, { defaultDurationHours: defaultDuration }).map(item => ({
       ...item,
       zhanMaTargetText: (item.zhanMaTargets || []).join('、')
     }));
 
+    const stickySummaryText = previewScored.length > 0
+      ? previewScored.map(p => `#${p.rank}${p.name}+${p.totalPoints}`).join('  ')
+      : '请先勾选参赛选手并录入重量';
+
     this.setData({
       shangAnLineText,
+      isCrossPondPreview: uniquePonds.size > 1,
+      isMixedDurationPreview: uniqueDurs.size > 1,
+      selectedCount: activeEntries.length,
+      stickySummaryText,
       entryRows: enrichedRows,
       previewScored
     });
@@ -305,11 +623,12 @@ Page({
       receiptFileIds,
       entries: previewScored.map(e => ({
         playerId: e.playerId,
-        pondId: currentPond ? currentPond._id : '',
-        pondName: currentPond ? currentPond.name : '黑坑钓场',
-        packageId: currentPkg ? currentPkg.id : '',
-        packageName: currentPkg ? currentPkg.name : '',
-        durationHours: parseFloat(durationHours) || 4,
+        pondId: e.pondId || (currentPond ? currentPond._id : ''),
+        pondName: e.pondName || (currentPond ? currentPond.name : '黑坑钓场'),
+        packageId: e.packageId || (currentPkg ? currentPkg.id : ''),
+        packageName: e.packageName || (currentPkg ? currentPkg.name : ''),
+        tiersText: e.tiersText || (currentPkg ? currentPkg.tiersText : ''),
+        durationHours: e.durationHours || parseFloat(durationHours) || 4,
         weight: e.weight,
         weightPerHour: e.weightPerHour,
         fishCount: e.fishCount || 0,
@@ -324,8 +643,10 @@ Page({
     if (res && res.ok) {
       const reportText = buildMatchReport({ ...payload, entries: previewScored });
       wx.showModal({
-        title: '🎉 本场结算完成！',
-        content: '积分榜与段位进度已自动更新。是否立即复制微信群单场战报？',
+        title: res.merged ? '🎉 已自动合并同日赛果并重算！' : '🎉 本场结算完成！',
+        content: res.merged
+          ? '已与当日已有记录合并排名（不同时长自动按时均重排名），积分榜与段位进度已同步更新。'
+          : '积分榜与段位进度已自动更新。是否立即复制微信群单场战报？',
         confirmText: '复制战报',
         cancelText: '返回榜单',
         success: modalRes => {

@@ -13,6 +13,8 @@ Page({
     unsettledCount: 0,
     canSettleMulti: false,
     myActiveFishing: false,
+    myOvertimeSession: null,
+    geofenceEnabled: false,
     ponds: [],
     selectedPondIndex: 0,
     selectedPkgIndex: 0,
@@ -22,6 +24,7 @@ Page({
     bets: [],
     stakePresets: ['一瓶冰可乐', '一杯瑞幸咖啡', '一顿夜宵烧烤', '一包鲤鱼饵'],
     showBetModal: false,
+    keyboardHeight: 0,
     betStakeInput: '一瓶冰可乐',
     // 报重弹窗（共用：type='session' | 'bet'）
     showReportModal: false,
@@ -35,6 +38,23 @@ Page({
 
   timer: null,
   hasUserPickedPond: false,
+  remindedSessionIds: {},
+
+  formatClockTime(ts, refStartTs) {
+    const n = Number(ts);
+    if (!Number.isFinite(n) || n <= 0) return '--:--';
+    const d = new Date(n);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    let prefix = '';
+    if (refStartTs) {
+      const ref = new Date(Number(refStartTs));
+      if (d.getDate() !== ref.getDate() || d.getMonth() !== ref.getMonth()) {
+        prefix = '次日';
+      }
+    }
+    return `${prefix}${hh}:${mm}`;
+  },
 
   resolveDefaultSelection(ponds) {
     if (!Array.isArray(ponds) || ponds.length === 0) {
@@ -73,26 +93,89 @@ Page({
 
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().setData({ selected: 1, hidden: false });
+      this.getTabBar().setData({ selected: 1, hidden: Boolean(this.data.showBetModal || this.data.showReportModal) });
     }
+    this.bindKeyboardListener();
     this.loadData(false);
     this.startTicker();
   },
 
   onHide() {
     this.stopTicker();
+    this.unbindKeyboardListener();
   },
 
   onUnload() {
     this.stopTicker();
+    this.unbindKeyboardListener();
+  },
+
+  bindKeyboardListener() {
+    this.unbindKeyboardListener();
+    if (typeof wx.onKeyboardHeightChange === 'function') {
+      this._kbHandler = res => {
+        const h = Number(res && res.height) || 0;
+        if (h !== this.data.keyboardHeight) {
+          this.setData({ keyboardHeight: h });
+        }
+      };
+      wx.onKeyboardHeightChange(this._kbHandler);
+    }
+  },
+
+  unbindKeyboardListener() {
+    if (this._kbHandler && typeof wx.offKeyboardHeightChange === 'function') {
+      wx.offKeyboardHeightChange(this._kbHandler);
+    }
+    this._kbHandler = null;
+    if (this.data.keyboardHeight !== 0) {
+      this.setData({ keyboardHeight: 0 });
+    }
+  },
+
+  onInputBlur() {
+    if (this.data.keyboardHeight !== 0) {
+      this.setData({ keyboardHeight: 0 });
+    }
   },
 
   startTicker() {
     this.stopTicker();
     this.timer = setInterval(() => {
-      if (!this.data.sessions.some(s => s.status === 'fishing')) return;
-      this.setData({ sessions: this.decorateSessions(this.data.sessions) });
+      if (!this.data.sessions.some(s => s.status === 'fishing' && !s.isTimeUp)) return;
+      const updated = this.decorateSessions(this.data.sessions);
+      const activeCount = updated.filter(s => s.status === 'fishing' && !s.isTimeUp).length;
+      const overtime = this.findMyOvertimeSession(updated, this.data.myPlayerId);
+      this.setData({ sessions: updated, activeCount, myOvertimeSession: overtime });
+      if (overtime) {
+        this.triggerOvertimeReminder(overtime);
+      }
     }, 1000);
+  },
+
+  findMyOvertimeSession(sessions, myPlayerId) {
+    if (!myPlayerId || !Array.isArray(sessions)) return null;
+    return sessions.find(s => s.playerId === myPlayerId && s.status === 'fishing' && s.isTimeUp) || null;
+  },
+
+  triggerOvertimeReminder(session) {
+    if (!session || !session._id) return;
+    if (this.remindedSessionIds[session._id] || this.data.showReportModal) return;
+    this.remindedSessionIds[session._id] = true;
+    if (typeof wx.vibrateLong === 'function') {
+      wx.vibrateLong({ fail: () => {} });
+    }
+    wx.showModal({
+      title: '垂钓时间已到，请录入成绩',
+      content: `您在「${session.pondName}」${session.startTimeText} 开机的 ${session.plannedHours} 小时场次已于 ${session.plannedEndTimeText} 结束，请及时收竿称重并录入成绩。`,
+      confirmText: '立即录入',
+      cancelText: '稍后再录',
+      success: res => {
+        if (res.confirm) {
+          this.openSelfReport({ currentTarget: { dataset: { id: session._id } } });
+        }
+      }
+    });
   },
 
   stopTicker() {
@@ -105,20 +188,39 @@ Page({
   decorateSessions(rawList) {
     const now = Date.now();
     return rawList.map(s => {
-      const end = s.status === 'fishing' ? now : (s.endTime || now);
-      const elapsedMs = Math.max(0, end - s.startTime);
       const plannedHours = Number(s.plannedHours) || 4;
       const plannedMs = plannedHours * 3600 * 1000;
+      const plannedEndTime = s.startTime + plannedMs;
+      const isTimeUp = s.status === 'fishing' && now >= plannedEndTime;
+      // 只能提前结束，不能超过套餐时长：计时与结束时间均以 plannedEndTime 封顶
+      const effectiveEnd = s.status === 'fishing'
+        ? Math.min(now, plannedEndTime)
+        : Math.min(s.endTime || plannedEndTime, plannedEndTime);
+      const elapsedMs = Math.max(0, Math.min(effectiveEnd - s.startTime, plannedMs));
       const pct = Math.min(100, Math.round((elapsedMs / plannedMs) * 100));
-      const weightPerHour = s.status === 'reported'
-        ? calcWeightPerHour(s.reportedWeight || 0, plannedHours)
+      const startTimeText = this.formatClockTime(s.startTime);
+      const plannedEndTimeText = this.formatClockTime(plannedEndTime, s.startTime);
+      const displayEndTimeText = s.status === 'fishing'
+        ? plannedEndTimeText
+        : this.formatClockTime(effectiveEnd, s.startTime);
+      const timeTagText = `${startTimeText}-${displayEndTimeText}`;
+      const weightPerHour = s.status === 'reported' && Number(s.reportedWeight) > 0
+        ? calcWeightPerHour(s.reportedWeight, plannedHours)
         : null;
+      const shortPkgName = String(s.packageName || '').replace('【随到随钓】', '');
+      const fullSubText = `${s.pondName || ''} · ${shortPkgName}`;
       return {
         ...s,
         elapsedText: formatElapsed(elapsedMs),
         pct,
+        isTimeUp,
+        startTimeText,
+        plannedEndTimeText,
+        timeTagText,
         weightPerHour,
-        shortPkgName: String(s.packageName || '').replace('【随到随钓】', '')
+        shortPkgName,
+        fullSubText,
+        needMarquee: true
       };
     });
   },
@@ -171,13 +273,15 @@ Page({
     }
 
     const sessions = this.decorateSessions((checkinRes && checkinRes.sessions) || []);
-    const activeCount = sessions.filter(s => s.status === 'fishing').length;
+    const activeCount = sessions.filter(s => s.status === 'fishing' && !s.isTimeUp).length;
     const unsettled = sessions.filter(s => !s.settled);
     const uniqueUnsettled = new Set(unsettled.map(s => s.playerId)).size;
     const canSettleMulti = uniqueUnsettled >= 2 && unsettled.every(s => s.status === 'reported');
     const myActiveFishing = Boolean(user.playerId && sessions.some(s => s.playerId === user.playerId && s.status === 'fishing'));
+    const myOvertimeSession = this.findMyOvertimeSession(sessions, user.playerId);
     const bets = this.decorateBets((checkinRes && checkinRes.bets) || [], user.playerId);
     const stakePresets = (checkinRes && checkinRes.stakePresets) || this.data.stakePresets;
+    const geofenceEnabled = Boolean(checkinRes && checkinRes.geofenceEnabled);
 
     const viewPatch = {
       isAdmin: user.role === 'admin',
@@ -188,6 +292,8 @@ Page({
       unsettledCount: uniqueUnsettled,
       canSettleMulti,
       myActiveFishing,
+      myOvertimeSession,
+      geofenceEnabled,
       ponds,
       selectedPondIndex: pondIdx,
       selectedPkgIndex: pkgIdx,
@@ -198,6 +304,9 @@ Page({
     };
     this.setData(viewPatch);
     savePageCache('checkin', viewPatch);
+    if (myOvertimeSession) {
+      this.triggerOvertimeReminder(myOvertimeSession);
+    }
   },
 
   ensureBound() {
@@ -239,14 +348,53 @@ Page({
     this.setData({ selectedPkgIndex: idx, currentPkg: pkg });
   },
 
-  getRealtimeLocation() {
+  getHighAccuracyLocation() {
     return new Promise((resolve, reject) => {
-      wx.getFuzzyLocation({
+      if (typeof wx.getLocation !== 'function') {
+        reject(new Error('getLocation unavailable'));
+        return;
+      }
+      wx.getLocation({
         type: 'gcj02',
-        success: res => resolve(res),
+        isHighAccuracy: true,
+        highAccuracyExpireTime: 4000,
+        success: res => resolve({ ...res, accuracySource: 'gps' }),
         fail: err => reject(err)
       });
     });
+  },
+
+  getFuzzyLocationOnce() {
+    return new Promise((resolve, reject) => {
+      wx.getFuzzyLocation({
+        type: 'gcj02',
+        success: res => resolve({ ...res, accuracySource: 'fuzzy' }),
+        fail: err => reject(err)
+      });
+    });
+  },
+
+  async getRealtimeLocation() {
+    // 优先高精度 GPS 定位（gcj02），若小程序未开通 getLocation 权限则自动回退 getFuzzyLocation，并支持 1 次自动重试
+    try {
+      return await this.getHighAccuracyLocation();
+    } catch (err1) {
+      const msg1 = String((err1 && err1.errMsg) || '');
+      if (msg1.includes('auth deny') || msg1.includes('authorize')) {
+        throw err1;
+      }
+      try {
+        return await this.getFuzzyLocationOnce();
+      } catch (err2) {
+        const msg2 = String((err2 && err2.errMsg) || '');
+        if (msg2.includes('auth deny') || msg2.includes('authorize')) {
+          throw err2;
+        }
+        // 短暂信号抖动时自动重试一次
+        await new Promise(r => setTimeout(r, 600));
+        return await this.getFuzzyLocationOnce();
+      }
+    }
   },
 
   async handleStartFishing() {
@@ -256,32 +404,42 @@ Page({
       return;
     }
 
-    wx.showLoading({ title: '正在核验水边定位...', mask: true });
-    let loc;
-    try {
-      loc = await this.getRealtimeLocation();
-    } catch (err) {
-      wx.hideLoading();
-      const msg = String((err && err.errMsg) || '');
-      if (msg.includes('auth deny') || msg.includes('authorize')) {
-        wx.showModal({
-          title: '需要开启定位权限',
-          content: '开机签到需核验您已到达黑坑钓场附近（防异地作弊），请在设置中允许使用位置信息。',
-          confirmText: '去开启',
-          success: m => {
-            if (m.confirm) wx.openSetting();
-          }
-        });
-      } else {
-        wx.showModal({
-          title: '获取实时定位失败',
-          content: '请确保手机已开启定位服务后再试；若提示无定位接口权限，请确认微信公众平台已通过 wx.getFuzzyLocation 审核。',
-          showCancel: false
-        });
+    let userLat;
+    let userLng;
+
+    // 仅当管理员开启「地理位置校验」时才请求定位，默认关闭直接允许开机签到
+    if (this.data.geofenceEnabled) {
+      wx.showLoading({ title: '正在核验水边定位...', mask: true });
+      try {
+        const loc = await this.getRealtimeLocation();
+        userLat = loc.latitude;
+        userLng = loc.longitude;
+      } catch (err) {
+        wx.hideLoading();
+        const msg = String((err && err.errMsg) || '');
+        if (msg.includes('auth deny') || msg.includes('authorize')) {
+          wx.showModal({
+            title: '需要开启定位权限',
+            content: '当前已开启地理位置校验，请在设置中允许使用位置信息后重试。',
+            confirmText: '去开启',
+            success: m => {
+              if (m.confirm) wx.openSetting();
+            }
+          });
+        } else {
+          wx.showModal({
+            title: '获取实时定位失败',
+            content: '定位信号弱或获取超时，请移步空旷处点击重试（管理员也可在「档案 → 黑坑钓场」关闭地理位置校验）。',
+            confirmText: '重新定位',
+            success: m => {
+              if (m.confirm) this.handleStartFishing();
+            }
+          });
+        }
+        return;
       }
-      return;
+      wx.hideLoading();
     }
-    wx.hideLoading();
 
     const res = await callCloud(
       'checkinService',
@@ -289,20 +447,24 @@ Page({
         action: 'startFishing',
         pondId: this.data.currentPond._id,
         packageId: this.data.currentPkg.id,
-        userLat: loc.latitude,
-        userLng: loc.longitude
+        userLat,
+        userLng
       },
-      { loadingText: '核验围栏并开机...', silent: true }
+      { loadingText: this.data.geofenceEnabled ? '核验围栏并开机...' : '开机签到中...', silent: true }
     );
     if (res && res.ok) {
-      const distTip = res.distanceMeters !== undefined ? `（距坑 ${res.distanceMeters}米）` : '';
-      wx.showToast({ title: `定位核验通过${distTip}！祝今日爆护上岸`, icon: 'none', duration: 2400 });
+      const distTip = res.distanceMeters !== undefined && res.distanceMeters !== null ? `（距坑 ${res.distanceMeters}米）` : '';
+      wx.showToast({ title: `开机成功${distTip}！祝今日爆护上岸`, icon: 'none', duration: 2400 });
       this.loadData(true);
     } else if (res && res.geofenceBlocked) {
       wx.showModal({
-        title: res.unpinned ? '钓场尚未标定坐标' : '未到达黑坑现场',
-        content: res.message,
-        showCancel: false
+        title: res.unpinned ? '钓场尚未标定坐标' : '未到达黑坑围栏范围',
+        content: `${res.message}\n\n若您已在水边但定位漂移，可点「重新定位」重试，或由管理员在「档案 → 黑坑钓场」重新标定钓场坐标 / 关闭地理位置校验。`,
+        confirmText: '重新定位',
+        cancelText: '知道了',
+        success: m => {
+          if (m.confirm) this.handleStartFishing();
+        }
       });
     } else if (res && res.message) {
       wx.showToast({ title: res.message, icon: 'none', duration: 2600 });
@@ -343,7 +505,7 @@ Page({
   },
 
   closeSelfReport() {
-    this.setData({ showReportModal: false });
+    this.setData({ showReportModal: false, keyboardHeight: 0 });
     this.setTabBarHidden(false);
   },
 
@@ -492,7 +654,7 @@ Page({
   },
 
   closeBetModal() {
-    this.setData({ showBetModal: false });
+    this.setData({ showBetModal: false, keyboardHeight: 0 });
     this.setTabBarHidden(false);
   },
 

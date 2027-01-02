@@ -31,7 +31,7 @@ exports.main = async (event) => {
 
     const dayRes = await col.where({ date: fishingDate }).orderBy('createdAt', 'desc').limit(100).get();
     const reportedSessions = dayRes.data.filter(
-      d => d.docType !== 'bet' && d.docType !== 'room' && d._id !== 'stake_presets' && d.status === 'reported'
+      d => d.docType !== 'bet' && d.docType !== 'room' && d.docType !== 'config' && d._id !== 'stake_presets' && d._id !== 'league_settings' && d.status === 'reported'
     );
     if (reportedSessions.length === 0) {
       throw new Error('该赛日暂无已报重的出勤记录');
@@ -170,18 +170,57 @@ exports.main = async (event) => {
     return DEFAULT_STAKE_PRESETS;
   }
 
+  async function getLeagueSettings() {
+    try {
+      const res = await col.doc('league_settings').get();
+      if (res && res.data) {
+        return {
+          geofenceEnabled: Boolean(res.data.geofenceEnabled)
+        };
+      }
+    } catch (_) {
+      // 尚未配置，默认关闭地理位置校验
+    }
+    return { geofenceEnabled: false };
+  }
+
+  if (action === 'getSettings') {
+    const settings = await getLeagueSettings();
+    return { ok: true, ...settings };
+  }
+
+  if (action === 'setGeofenceEnabled') {
+    const adminRes = await db.collection('users').where({ openid: OPENID }).get();
+    const adminUser = adminRes.data[0];
+    if (!adminUser || adminUser.role !== 'admin') {
+      return { ok: false, message: '仅管理员可修改地理位置校验开关' };
+    }
+    const enabled = Boolean(event.enabled);
+    try {
+      await col.doc('league_settings').update({
+        data: { geofenceEnabled: enabled, updatedAt: Date.now() }
+      });
+    } catch (_) {
+      await col.add({
+        data: { _id: 'league_settings', docType: 'config', geofenceEnabled: enabled, updatedAt: Date.now() }
+      });
+    }
+    return { ok: true, geofenceEnabled: enabled };
+  }
+
   if (action === 'listToday') {
-    const [todayRes, activeFishingRes, pendingBetsRes, stakePresets] = await Promise.all([
+    const [todayRes, activeFishingRes, pendingBetsRes, stakePresets, leagueSettings] = await Promise.all([
       col.where({ date: today }).orderBy('createdAt', 'desc').get(),
       col.where({ status: 'fishing' }).orderBy('createdAt', 'desc').limit(30).get(),
       col.where({ docType: 'bet', status: 'pending_pay' }).orderBy('createdAt', 'desc').limit(30).get(),
-      getStakePresets()
+      getStakePresets(),
+      getLeagueSettings()
     ]);
 
     // 合并今日赛日记录 + 跨日仍在作钓未收竿的活跃记录（去重，防止夜钓跨凌晨04:00后找不到收竿入口）
     const sessionMap = {};
     [...todayRes.data, ...activeFishingRes.data].forEach(d => {
-      if (d.docType !== 'bet' && d.docType !== 'room' && d._id !== 'stake_presets') {
+      if (d.docType !== 'bet' && d.docType !== 'room' && d.docType !== 'config' && d._id !== 'stake_presets' && d._id !== 'league_settings') {
         sessionMap[d._id] = d;
       }
     });
@@ -195,7 +234,7 @@ exports.main = async (event) => {
     });
     const bets = Object.values(betMap).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
-    return { ok: true, date: today, sessions, bets, stakePresets };
+    return { ok: true, date: today, sessions, bets, stakePresets, geofenceEnabled: leagueSettings.geofenceEnabled };
   }
 
   if (action === 'saveStakePresets') {
@@ -232,32 +271,42 @@ exports.main = async (event) => {
     const pkg = (pond.packages || []).find(k => k.id === packageId) || (pond.packages || [])[0];
     if (!pkg) return { ok: false, message: '所选钓场暂无有效套餐' };
 
-    // 若云端钓场尚未手动标定位，自动兜底使用内置的杭州钓场默认坐标
-    const defaultPond = INITIAL_PONDS.find(p => p._id === pond._id || p.name === pond.name);
-    const pondForGeo =
-      pond.latitude && pond.longitude
-        ? pond
-        : {
-            ...pond,
-            latitude: defaultPond ? defaultPond.latitude : undefined,
-            longitude: defaultPond ? defaultPond.longitude : undefined,
-            geofenceRadius: pond.geofenceRadius || (defaultPond && defaultPond.geofenceRadius) || 2000
-          };
+    const leagueSettings = await getLeagueSettings();
+    let geoDistance = null;
+    let checkinLocation = null;
 
-    // 严格校验模糊 GPS 定位距离（默认 2000m 围栏，适配 getFuzzyLocation 精度，防被窝云开钓）
-    const geoCheck = verifyPondGeofence({
-      pond: pondForGeo,
-      userLat: event.userLat,
-      userLng: event.userLng,
-      defaultRadiusMeters: 2000
-    });
-    if (!geoCheck.ok) {
-      return {
-        ok: false,
-        geofenceBlocked: true,
-        unpinned: Boolean(geoCheck.unpinned),
-        distanceMeters: geoCheck.distanceMeters,
-        message: geoCheck.message
+    if (leagueSettings.geofenceEnabled) {
+      // 若云端钓场尚未手动标定位，自动兜底使用内置的杭州钓场默认坐标
+      const defaultPond = INITIAL_PONDS.find(p => p._id === pond._id || p.name === pond.name);
+      const pondForGeo =
+        pond.latitude && pond.longitude
+          ? pond
+          : {
+              ...pond,
+              latitude: defaultPond ? defaultPond.latitude : undefined,
+              longitude: defaultPond ? defaultPond.longitude : undefined,
+              geofenceRadius: pond.geofenceRadius || (defaultPond && defaultPond.geofenceRadius) || 2000
+            };
+
+      const geoCheck = verifyPondGeofence({
+        pond: pondForGeo,
+        userLat: event.userLat,
+        userLng: event.userLng,
+        defaultRadiusMeters: 2000
+      });
+      if (!geoCheck.ok) {
+        return {
+          ok: false,
+          geofenceBlocked: true,
+          unpinned: Boolean(geoCheck.unpinned),
+          distanceMeters: geoCheck.distanceMeters,
+          message: geoCheck.message
+        };
+      }
+      geoDistance = geoCheck.distanceMeters;
+      checkinLocation = {
+        latitude: Number(event.userLat),
+        longitude: Number(event.userLng)
       };
     }
 
@@ -278,11 +327,8 @@ exports.main = async (event) => {
       fee: pkg.fee,
       tiersText: pkg.tiersText || '',
       pkgSnapshot: pkg,
-      checkinDistanceMeters: geoCheck.distanceMeters,
-      checkinLocation: {
-        latitude: Number(event.userLat),
-        longitude: Number(event.userLng)
-      },
+      checkinDistanceMeters: geoDistance,
+      checkinLocation,
       startTime: Date.now(),
       endTime: null,
       status: 'fishing',
@@ -293,7 +339,12 @@ exports.main = async (event) => {
       createdAt: Date.now()
     };
     const addRes = await col.add({ data: sessionDoc });
-    return { ok: true, distanceMeters: geoCheck.distanceMeters, session: { _id: addRes._id, ...sessionDoc } };
+    return {
+      ok: true,
+      geofenceEnabled: leagueSettings.geofenceEnabled,
+      distanceMeters: geoDistance,
+      session: { _id: addRes._id, ...sessionDoc }
+    };
   }
 
   if (action === 'selfReport') {
@@ -321,7 +372,10 @@ exports.main = async (event) => {
 
     const safeWeight = Math.max(0, Number(weight) || 0);
     const safeFish = Math.max(0, parseInt(fishCount, 10) || 0);
-    const endTime = mySession.endTime || Date.now();
+    const plannedHours = Number(mySession.plannedHours) || 4;
+    const maxEndTime = (Number(mySession.startTime) || Date.now()) + plannedHours * 3600 * 1000;
+    const rawEndTime = mySession.endTime || Date.now();
+    const endTime = Math.min(rawEndTime, maxEndTime);
     const targetDate = mySession.date || today;
 
     await col.doc(mySession._id).update({

@@ -1,7 +1,7 @@
 const cloud = require('wx-server-sdk');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
-const { replaySeason, computeCareerStats, normalizeRule } = require('./scoringEngine');
+const { aggregateDailySessions, replaySeason, computeCareerStats, normalizeRule } = require('./scoringEngine');
 
 /**
  * 比赛记录管理 + 全赛季 Replay 重算引擎（增/删/改仅管理员可用）
@@ -102,31 +102,139 @@ exports.main = async (event) => {
     }
     const validSeasonId = await resolveSeasonId(data.seasonId || seasonId);
     const defaultDuration = Number(data.durationHours) || 4;
-    const uniqueDurations = new Set(
-      data.entries.map(e => Number(e.durationHours) || defaultDuration)
-    );
-    const doc = {
-      seasonId: validSeasonId,
-      matchDate: data.matchDate,
-      matchTimestamp: data.matchTimestamp || new Date(`${data.matchDate}T12:00:00+08:00`).getTime(),
-      pondId: data.pondId || '',
-      pondName: data.pondName || '未知黑坑',
-      packageId: data.packageId || '',
-      packageName: data.packageName || '',
-      durationHours: defaultDuration,
-      fee: Number(data.fee) || 0,
-      tiersText: data.tiersText || '',
-      isMixedDuration: uniqueDurations.size > 1,
-      remark: String(data.remark || '').trim(),
-      receiptFileIds: data.receiptFileIds || [],
-      entries: data.entries,
-      createdBy: OPENID,
-      createdAt: Date.now(),
-      updatedAt: Date.now()
-    };
-    const addRes = await db.collection('matches').add({ data: doc });
-    const summary = await recomputeSeason(doc.seasonId);
-    return { ok: true, matchId: addRes._id, ...summary };
+    const now = Date.now();
+
+    const incomingRecords = data.entries.map((e, idx) => ({
+      playerId: e.playerId,
+      pondId: e.pondId || data.pondId || '',
+      pondName: e.pondName || data.pondName || '未知黑坑',
+      packageId: e.packageId || data.packageId || '',
+      packageName: e.packageName || data.packageName || '',
+      tiersText: e.tiersText || data.tiersText || '',
+      durationHours: Number(e.durationHours) || defaultDuration,
+      weight: Number(e.weight) || 0,
+      fishCount: parseInt(e.fishCount, 10) || 0,
+      fee: e.fee !== undefined ? Number(e.fee) : (Number(data.fee) || 0),
+      returnAmount: Number(e.returnAmount) || 0,
+      profit: e.profit !== undefined ? Number(e.profit) : Number(((Number(e.returnAmount) || 0) - (Number(e.fee !== undefined ? e.fee : data.fee) || 0)).toFixed(2)),
+      isShangAn: Boolean(e.isShangAn),
+      startTime: now + idx,
+      createdAt: now + idx
+    }));
+
+    // 规则 1：同赛日内（含分两次补录不同套餐/不同钓场）自动合并为同一场日赛并按时均重动态重算
+    const sameDayRes = await db.collection('matches')
+      .where({ seasonId: validSeasonId, matchDate: data.matchDate })
+      .limit(20)
+      .get();
+    const sameDayMatches = sameDayRes.data || [];
+
+    let matchId;
+    let merged = false;
+
+    if (sameDayMatches.length > 0) {
+      merged = true;
+      const primary = sameDayMatches.find(m => m.isDailyMerged) || sameDayMatches[0];
+      const existingRecords = [];
+      const allReceiptIds = [...(data.receiptFileIds || [])];
+      const remarkParts = [];
+
+      for (const m of sameDayMatches) {
+        if (Array.isArray(m.receiptFileIds)) allReceiptIds.push(...m.receiptFileIds);
+        if (m.remark && !String(m.remark).startsWith('同日') && !String(m.remark).startsWith('单人')) {
+          remarkParts.push(m.remark);
+        }
+        for (const e of m.entries || []) {
+          existingRecords.push({
+            playerId: e.playerId,
+            pondId: e.pondId || m.pondId || '',
+            pondName: e.pondName || m.pondName || '黑坑钓场',
+            packageId: e.packageId || m.packageId || '',
+            packageName: e.packageName || m.packageName || '',
+            tiersText: e.tiersText || m.tiersText || '',
+            durationHours: Number(e.durationHours) || Number(m.durationHours) || 4,
+            weight: Number(e.weight) || 0,
+            fishCount: parseInt(e.fishCount, 10) || 0,
+            fee: Number(e.fee) || 0,
+            returnAmount: Number(e.returnAmount) || 0,
+            profit: e.profit !== undefined ? Number(e.profit) : Number(((Number(e.returnAmount) || 0) - (Number(e.fee) || 0)).toFixed(2)),
+            isShangAn: Boolean(e.isShangAn),
+            startTime: m.createdAt || 0,
+            createdAt: m.createdAt || 0
+          });
+          for (const ex of e.extraSessions || []) {
+            existingRecords.push({
+              ...ex,
+              playerId: e.playerId,
+              startTime: m.createdAt || 0,
+              createdAt: m.createdAt || 0
+            });
+          }
+        }
+      }
+
+      if (data.remark && String(data.remark).trim()) {
+        remarkParts.push(String(data.remark).trim());
+      }
+
+      const agg = aggregateDailySessions([...existingRecords, ...incomingRecords]);
+      const finalRemark = remarkParts.length > 0 ? [...new Set(remarkParts)].join('；') : agg.remark;
+
+      await db.collection('matches').doc(primary._id).update({
+        data: {
+          pondId: agg.pondId,
+          pondName: agg.pondName,
+          packageId: agg.packageId,
+          packageName: agg.packageName,
+          durationHours: agg.durationHours,
+          fee: agg.fee,
+          tiersText: agg.tiersText,
+          isCrossPond: agg.isCrossPond,
+          isMixedDuration: agg.isMixedDuration,
+          isDailyMerged: true,
+          remark: finalRemark,
+          receiptFileIds: [...new Set(allReceiptIds.filter(Boolean))],
+          entries: agg.entries,
+          updatedAt: now
+        }
+      });
+
+      // 清理当日多余的拆分场次文档，保证同日仅保留合并后的唯一权威场次
+      for (const m of sameDayMatches) {
+        if (m._id !== primary._id) {
+          await db.collection('matches').doc(m._id).remove();
+        }
+      }
+      matchId = primary._id;
+    } else {
+      const agg = aggregateDailySessions(incomingRecords);
+      const doc = {
+        seasonId: validSeasonId,
+        matchDate: data.matchDate,
+        matchTimestamp: data.matchTimestamp || new Date(`${data.matchDate}T12:00:00+08:00`).getTime(),
+        pondId: agg.pondId || data.pondId || '',
+        pondName: agg.pondName || data.pondName || '未知黑坑',
+        packageId: agg.packageId || data.packageId || '',
+        packageName: agg.packageName || data.packageName || '',
+        durationHours: agg.durationHours || defaultDuration,
+        fee: agg.fee || Number(data.fee) || 0,
+        tiersText: agg.tiersText || data.tiersText || '',
+        isCrossPond: agg.isCrossPond,
+        isMixedDuration: agg.isMixedDuration,
+        isDailyMerged: true,
+        remark: String(data.remark || '').trim() || agg.remark,
+        receiptFileIds: data.receiptFileIds || [],
+        entries: agg.entries,
+        createdBy: OPENID,
+        createdAt: now,
+        updatedAt: now
+      };
+      const addRes = await db.collection('matches').add({ data: doc });
+      matchId = addRes._id;
+    }
+
+    const summary = await recomputeSeason(validSeasonId);
+    return { ok: true, matchId, merged, ...summary };
   }
 
   if (action === 'delete') {

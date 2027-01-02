@@ -123,26 +123,53 @@
 
 .mine-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12rpx;
 }
 
 .mg-cell {
   background: #f8fafc;
   border: 1rpx solid #e2e8f0;
-  border-radius: 16rpx;
-  padding: 16rpx 8rpx;
+  border-radius: 18rpx;
+  padding: 16rpx 6rpx;
   text-align: center;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.mg-blue {
+  background: linear-gradient(160deg, #f8fbff 0%, #eff6ff 100%);
+  border-color: #dbeafe;
+}
+
+.mg-green {
+  background: linear-gradient(160deg, #f0fdf4 0%, #dcfce7 100%);
+  border-color: #bbf7d0;
+}
+
+.mg-rose {
+  background: linear-gradient(160deg, #fff1f2 0%, #ffe4e6 100%);
+  border-color: #fecdd3;
+}
+
+.mg-gold {
+  background: linear-gradient(160deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #fde68a;
+}
+
+.mg-slate {
+  background: linear-gradient(160deg, #f8fafc 0%, #f1f5f9 100%);
+  border-color: #cbd5e1;
 }
 
 .mg-val {
-  font-size: 26rpx;
+  font-size: 25rpx;
   font-weight: 800;
   color: #1d4ed8;
 }
 
 .mg-lbl {
-  font-size: 20rpx;
+  font-size: 19rpx;
   color: #64748b;
   margin-top: 6rpx;
 }
@@ -154,16 +181,34 @@
 
 .ledger-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12rpx;
 }
 
 .ledger-box {
   background: #f8fafc;
   border: 1rpx solid #e2e8f0;
-  border-radius: 16rpx;
-  padding: 16rpx 10rpx;
+  border-radius: 18rpx;
+  padding: 18rpx 10rpx;
   text-align: center;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.ledger-fee {
+  background: linear-gradient(160deg, #f8fafc 0%, #f1f5f9 100%);
+  border-color: #cbd5e1;
+}
+
+.ledger-ret,
+.ledger-pos {
+  background: linear-gradient(160deg, #f0fdf4 0%, #dcfce7 100%);
+  border-color: #bbf7d0;
+}
+
+.ledger-neg {
+  background: linear-gradient(160deg, #fff1f2 0%, #ffe4e6 100%);
+  border-color: #fecdd3;
 }
 
 .ledger-num {
@@ -227,7 +272,17 @@
   width: 100%;
   background: #ffffff;
   border-radius: 36rpx 36rpx 0 0;
-  padding: 32rpx 32rpx calc(48rpx + env(safe-area-inset-bottom));
+  padding: 32rpx 32rpx calc(40rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+}
+
+.modal-body-scroll {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
 }
 
 .avatar-picker-wrap {
