@@ -14,7 +14,7 @@ Component({
     switchTab(e) {
       const idx = Number(e.currentTarget.dataset.index);
       const item = this.data.list[idx];
-      if (!item) return;
+      if (!item || idx === this.data.selected) return;
       wx.switchTab({ url: item.pagePath });
     }
   }

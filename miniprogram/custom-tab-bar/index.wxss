@@ -33,6 +33,11 @@
   align-items: center;
   justify-content: center;
   border-radius: 46rpx;
+  transition: transform 0.15s ease;
+}
+
+.glass-tab-item:active {
+  transform: scale(0.92);
 }
 
 .glass-tab-active {
